@@ -1,0 +1,1010 @@
+<!doctype html>
+<html lang="ko" data-root="../../../" data-page="raft-ch3">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CH3. DAY 3 Log Replication &amp; Commit · Minsung’s Study Blog</title>
+<meta name="description" content="로그와 상태 머신, 과반수 복제와 commit, 리더가 고장 날 때 일어나는 일.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="../../../assets/site.css">
+<script src="../../../assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<div class="layout">
+<main class="main" id="main">
+<nav class="crumbs" data-crumbs aria-label="현재 위치"></nav>
+<header class="page-head">
+<span class="eyebrow">CH3. DAY 3</span>
+<h1>Log Replication & Commit</h1>
+<p class="lead">로그와 상태 머신, 과반수 복제와 commit, 리더가 고장 날 때 일어나는 일.</p>
+<div class="meta"><span class="badge badge-done">정리 완료</span></div>
+</header>
+<article class="prose">
+<p>좋아. 이제 Raft에서 가장 중요한 <strong>3일차: Log Replication(로그 복제)과 Commit(확정)</strong>을 공부하자.</p>
+<p>2일차까지는 어떻게 Leader를 선출하는지 공부했어. 그런데 Leader를 선출하는 것 자체가 Raft의 최종 목적은 아니야. 최종 목적은 여러 서버가 동일한 명령을 동일한 순서로 안전하게 실행하도록 만드는 것이지.</p>
+<p>오늘은 PDF 5~9페이지의 핵심 내용을 이해하는 것이 목표야. 복잡한 예외 상황과 Figure 8은 4일차로 남겨 둘게.</p>
+<h2>STEP 1. Log란 무엇인가?</h2>
+<p>서버 A, B, C가 있고, 2일차에서 공부한 Leader Election을 통해 B가 Leader로 선출되었다고 가정하자.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>서버 A</th>
+<th>서버 B</th>
+<th>서버 C</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Follower</td>
+<td>Leader</td>
+<td>Follower</td>
+</tr>
+<tr>
+<td>Term 1</td>
+<td>Term 1</td>
+<td>Term 1</td>
+</tr>
+<tr>
+<td>x = 10</td>
+<td>x = 10</td>
+<td>x = 10</td>
+</tr>
+</tbody>
+</table></div>
+<p>모든 서버의 초기 상태는 x = 10이다.</p>
+<p>이때 클라이언트가 두 가지 명령을 보냈다고 하자.</p>
+<ul>
+<li><p>x = x + 5</p>
+</li>
+<li><p>x = x * 2</p>
+</li>
+</ul>
+<p>Leader는 이러한 명령을 순서대로 기록한다.</p>
+<p>이렇게 <strong>실행할 명령을 순서대로 기록한 목록을 Log(로그)</strong>라고 한다.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>서버 B의 Log</th>
+<th>Command</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Index 1 / Term 1</td>
+<td>x = x + 5</td>
+</tr>
+<tr>
+<td>Index 2 / Term 1</td>
+<td>x = x * 2</td>
+</tr>
+</tbody>
+</table></div>
+<p>각각의 로그 항목을 Log Entry라고 한다.</p>
+<p>각 Log Entry에는 세 가지 정보가 존재한다.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>구성 요소</th>
+<th>의미</th>
+<th>예시</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Index</td>
+<td>로그에서 몇 번째 명령인지</td>
+<td>1</td>
+</tr>
+<tr>
+<td>Term</td>
+<td>몇 번째 Term에서 기록된 명령인지</td>
+<td>1</td>
+</tr>
+<tr>
+<td>Command</td>
+<td>실제 실행할 명령</td>
+<td>x = x + 5</td>
+</tr>
+</tbody>
+</table></div>
+<p>여기서 Index와 Term을 헷갈리면 안 돼.</p>
+<p>Index는 명령의 순서이고, Term은 해당 명령이 기록될 당시의 선거 회차이다.</p>
+<p>하나의 Term에서 여러 명령을 기록할 수 있다.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Index 1</th>
+<th>Index 2</th>
+<th>Index 3</th>
+<th>Index 4</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Term 1</td>
+<td>Term 1</td>
+<td>Term 2</td>
+<td>Term 2</td>
+</tr>
+<tr>
+<td>x = 1</td>
+<td>x = 2</td>
+<td>x = 3</td>
+<td>x = 4</td>
+</tr>
+<tr>
+<td>첫 번째 Leader의 명령</td>
+<td>첫 번째 Leader의 명령</td>
+<td>두 번째 Term의 명령</td>
+<td>두 번째 Term의 명령</td>
+</tr>
+</tbody>
+</table></div>
+<h2>STEP 2. Log와 State Machine의 차이</h2>
+<p>이 부분은 반드시 이해해야 해.</p>
+<p>Log에 명령을 기록하는 것과 실제 명령을 실행하는 것은 서로 다른 행위이다.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Log</th>
+<th>State Machine</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>실행할 명령의 기록</td>
+<td>명령 실행으로 변화하는 상태</td>
+</tr>
+<tr>
+<td>1. x = x + 5</td>
+<td>x = 10 → x = 15</td>
+</tr>
+<tr>
+<td>2. x = x * 2</td>
+<td>x = 30</td>
+</tr>
+<tr>
+<td>무엇을 실행할 것인가?</td>
+<td></td>
+</tr>
+</tbody>
+</table></div>
+<p>Log는 명령을 저장한 목록이고, State Machine은 그 명령을 실제로 실행하여 상태를 변경하는 시스템이다.</p>
+<p>예를 들어 은행 시스템이라면 다음과 같다.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Log</th>
+<th>State Machine의 상태</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>초기 상태</td>
+<td>잔액 100만원</td>
+</tr>
+<tr>
+<td>50만원 입금</td>
+<td>잔액 150만원</td>
+</tr>
+<tr>
+<td>30만원 출금</td>
+<td>잔액 120만원</td>
+</tr>
+</tbody>
+</table></div>
+<p>모든 서버가 동일한 초기 상태에서 동일한 명령을 동일한 순서로 결정적으로 실행하면, 결과도 동일하다.</p>
+<p>이러한 방식을 <strong>Replicated State Machine(RSM, 복제 상태 머신)</strong>이라고 한다.</p>
+<p>Raft의 핵심 목적은 각 서버가 동일한 확정 로그를 순서대로 실행하도록 보장하는 것이다.</p>
+<h2>STEP 3. Log Replication은 어떻게 하는가?</h2>
+<p>이제 클라이언트가 Leader B에게 x = x + 5라는 명령을 보냈다고 생각해 보자.</p>
+<h3>① 클라이언트가 Leader에게 명령을 보낸다.</h3>
+<pre><code class="language-text">Client ── x = x + 5 ──→ B (Leader), Term 1
+</code></pre>
+<h3>② Leader는 자신의 Log에 명령을 기록한다.</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>서버 A</th>
+<th>서버 B</th>
+<th>서버 C</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Follower</td>
+<td>Leader</td>
+<td>Follower</td>
+</tr>
+<tr>
+<td>Log 비어 있음</td>
+<td>Index 1, Term 1: x = x + 5</td>
+<td>Log 비어 있음</td>
+</tr>
+<tr>
+<td>x = 10</td>
+<td>x = 10</td>
+<td>x = 10</td>
+</tr>
+</tbody>
+</table></div>
+<p>주의할 점은 Leader가 Log에 명령을 기록했지만 아직 실행하지 않았다는 것이다.</p>
+<p>따라서 B의 상태도 여전히 x = 10이다.</p>
+<p>왜 실행하지 않는지는 곧 설명할게.</p>
+<h3>③ Leader가 다른 서버에게 Log를 복제한다.</h3>
+<p>Leader는 Follower A와 C에게 자신이 기록한 명령을 전달한다.</p>
+<p>이때 사용하는 메시지가 AppendEntries RPC이다.</p>
+<p>Follower들은 AppendEntries를 받으면 필요한 로그 일치 조건을 검사하고, 정상적인 경우 자신의 Log에도 해당 명령을 기록한다.</p>
+<p>그리고 Leader에게 성공했다는 응답을 보낸다.</p>
+<p>이 과정이 <strong>Log Replication(로그 복제)</strong>이다.</p>
+<p>참고로 2일차에서 배운 Heartbeat도 기본 Raft에서는 새로운 Log Entry가 없는 AppendEntries 메시지이다.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>RPC</th>
+<th>목적</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>RequestVote</td>
+<td>Leader 선출을 위한 투표 요청</td>
+</tr>
+<tr>
+<td>AppendEntries</td>
+<td>로그 복제 및 Heartbeat</td>
+</tr>
+</tbody>
+</table></div>
+<h2>STEP 4. 그런데 모든 서버에 복제해야 할까?</h2>
+<p>Leader B가 A와 C에게 AppendEntries를 보냈는데, C에게 보낸 메시지가 유실되었다고 가정하자.</p>
+<p>복제된 서버 수</p>
+<p>2 / 3</p>
+<p>현재 상황은 다음과 같다.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>서버</th>
+<th>Log</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A (Follower)</td>
+<td>x = x + 5</td>
+</tr>
+<tr>
+<td>B (Leader)</td>
+<td>x = x + 5</td>
+</tr>
+<tr>
+<td>C (Follower)</td>
+<td>없음</td>
+</tr>
+</tbody>
+</table></div>
+<p>이 경우 C가 명령을 받지 못했으므로 계속 기다려야 할까?</p>
+<p>아니다.</p>
+<p>만약 모든 서버에 복제될 때까지 기다려야 한다면, 서버 한 대만 고장 나도 전체 시스템이 멈추게 된다.</p>
+<p>따라서 Raft에서는 Leader가 자신의 현재 Term에 기록한 Log Entry가 과반수의 서버에 복제되었음을 확인하면 해당 명령을 확정할 수 있다.</p>
+<p>서버가 3대라면 Leader 자신을 포함하여 2대면 충분하다.</p>
+<p>이렇게 명령을 확정하는 것을 Commit이라고 한다.</p>
+<h2>STEP 5. Commit이란 무엇인가?</h2>
+<p>Commit은 해당 명령이 안전하게 확정되어, 이후 Leader가 변경되더라도 해당 로그 항목이 보존되어야 하는 상태를 의미한다.</p>
+<p>다시 말해, Log에 명령을 기록했다고 해서 바로 Commit된 것은 아니다.</p>
+<pre><code class="language-text">Append      : Leader 자신의 Log에 명령 기록
+    ↓
+Replication : Follower의 Log에도 명령 복제
+    ↓
+Commit      : 과반수 복제 확인 및 확정 조건 만족
+    ↓
+Apply       : State Machine에서 명령을 실제로 실행
+    ↓
+Response    : Client에게 처리 완료 응답
+</code></pre>
+<p>이 순서가 매우 중요하다.</p>
+<p>Commit된 명령만 State Machine에서 실행한다.</p>
+<p>왜냐하면 Commit되지 않은 명령은 나중에 삭제되거나 다른 명령으로 교체될 수 있기 때문이다.</p>
+<h2>STEP 6. 전체 과정을 직접 따라가 보자</h2>
+<p>지금까지 공부한 Log Replication과 Commit을 하나의 실행 과정으로 연결해 보자.</p>
+<p>초기 상태는 모든 서버에서 x = 10이다.</p>
+<p><strong>Log Replication 시뮬레이션</strong></p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>단계</th>
+<th>A (Follower)</th>
+<th>B (Leader)</th>
+<th>C (Follower)</th>
+<th>Client</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1. 초기</td>
+<td>x=10</td>
+<td>x=10</td>
+<td>x=10</td>
+<td>요청 전</td>
+</tr>
+<tr>
+<td>2. 요청</td>
+<td>Log 없음</td>
+<td>e1 기록 / x=10</td>
+<td>Log 없음</td>
+<td>x=x+5</td>
+</tr>
+<tr>
+<td>3. 복제</td>
+<td>e1 기록</td>
+<td>e1 기록</td>
+<td>메시지 유실</td>
+<td>대기</td>
+</tr>
+<tr>
+<td>4. Commit</td>
+<td>e1 보유</td>
+<td>e1 확정</td>
+<td>Log 없음</td>
+<td>대기</td>
+</tr>
+<tr>
+<td>5. Apply/응답</td>
+<td>e1 보유</td>
+<td>x=15</td>
+<td>x=10</td>
+<td>완료 응답</td>
+</tr>
+<tr>
+<td>6. Commit 전달</td>
+<td>x=15</td>
+<td>x=15</td>
+<td>x=10</td>
+<td>완료</td>
+</tr>
+<tr>
+<td>7. 뒤처진 C가 따라잡음</td>
+<td>x=15</td>
+<td>x=15</td>
+<td>x=15</td>
+<td>완료</td>
+</tr>
+</tbody>
+</table></div>
+<p>B가 C에게 로그를 재전송하고 확정 사실도 전달한다. C도 명령을 실행한다. 세 서버 모두 x = 15가 된다.</p>
+<p>여기서 중요한 사실이 하나 있다.</p>
+<p>모든 서버의 Log와 State Machine이 매 순간 동일할 필요는 없다.</p>
+<p>네트워크 지연으로 일부 서버는 일시적으로 뒤처질 수 있다. 중요한 것은 이미 확정된 명령이 사라지지 않고, 정상적인 통신이 이루어지면 뒤처진 서버가 따라잡을 수 있다는 것이다.</p>
+<h2>STEP 7. Commit 여부는 어떻게 관리하는가?</h2>
+<p>Raft는 이를 관리하기 위해 두 가지 변수를 사용한다.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>변수</th>
+<th>의미</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>commitIndex</td>
+<td>내가 확정되었다고 알고 있는 마지막 로그의 Index</td>
+</tr>
+<tr>
+<td>lastApplied</td>
+<td>내가 실제로 실행한 마지막 로그의 Index</td>
+</tr>
+</tbody>
+</table></div>
+<p>예를 들어 서버 B에 네 개의 명령이 있다고 하자.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>Index 1</th>
+<th>Index 2</th>
+<th>Index 3</th>
+<th>Index 4</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Entry 1</td>
+<td>Entry 2</td>
+<td>Entry 3</td>
+<td>Entry 4</td>
+</tr>
+<tr>
+<td>실행 완료</td>
+<td>실행 완료</td>
+<td>확정됨</td>
+<td>미확정</td>
+</tr>
+</tbody>
+</table></div>
+<p>1번과 2번 명령은 확정되었고 실행까지 완료되었다.</p>
+<p>3번 명령은 확정되었지만 아직 실행하지 않았다.</p>
+<p>4번 명령은 Log에 기록되었지만 아직 확정되지 않았다.</p>
+<p>따라서 항상 다음 관계가 성립해야 한다.</p>
+<p><strong><code>lastApplied ≤ commitIndex</code></strong></p>
+<p>아직 확정되지 않은 명령을 실행해서는 안 되기 때문이다.</p>
+<p>이러한 관계도 나중에 모델 체킹에서 검사할 수 있는 불변식(Invariant)이 된다.</p>
+<h2>STEP 8. Leader가 Commit하기 전에 고장 나면 어떻게 될까?</h2>
+<p>이제부터 Raft가 왜 복잡한 알고리즘인지 이해할 수 있다.</p>
+<p>Leader B가 클라이언트에게 명령을 받았지만, 다른 서버에게 복제하기 전에 고장 났다고 가정하자.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>서버 A</th>
+<th>서버 B</th>
+<th>서버 C</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Follower</td>
+<td>고장</td>
+<td>Follower</td>
+</tr>
+<tr>
+<td>Log 비어 있음</td>
+<td>x = x + 5</td>
+<td>Log 비어 있음</td>
+</tr>
+<tr>
+<td>x = 10</td>
+<td>x = 10</td>
+<td>x = 10</td>
+</tr>
+</tbody>
+</table></div>
+<p>이후 A와 C가 선거를 진행하여 A가 새로운 Leader로 당선될 수 있다.</p>
+<p>그런데 A와 C는 B가 받은 명령을 전혀 모른다.</p>
+<p>따라서 B가 기록한 x = x + 5라는 명령은 이후 사라질 수도 있다.</p>
+<p>하지만 문제가 되지 않는다.</p>
+<p>B는 해당 명령을 Commit하지 않았고, 실제로 실행하지도 않았으며, 클라이언트에게 처리 완료 응답을 보내지도 않았기 때문이다.</p>
+<p>이것이 Log에 기록하는 것과 Commit하는 것을 구분하는 이유이다.</p>
+<h2>STEP 9. Leader가 Commit한 후 고장 나면?</h2>
+<p>이번에는 B가 A에게 명령을 복제하고 Commit한 다음 고장 났다고 가정하자.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>서버 A</th>
+<th>서버 B</th>
+<th>서버 C</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Follower</td>
+<td>고장</td>
+<td>Follower</td>
+</tr>
+<tr>
+<td>x = x + 5</td>
+<td>x = x + 5</td>
+<td>Log 비어 있음</td>
+</tr>
+<tr>
+<td>확정된 로그 보유</td>
+<td>확정된 로그 보유</td>
+<td>로그 없음</td>
+</tr>
+</tbody>
+</table></div>
+<p>이번에는 클라이언트에게 처리 완료 응답까지 전달되었을 수도 있다.</p>
+<p>따라서 이 명령이 사라지면 안 된다.</p>
+<p>그런데 만약 로그가 없는 C가 새로운 Leader가 되면 어떻게 될까?</p>
+<p>C는 해당 명령을 모르기 때문에 확정된 명령을 잃어버릴 위험이 있다.</p>
+<p>그래서 Raft에는 다음과 같은 선거 규칙이 존재한다.</p>
+<p>자신보다 로그가 뒤처진 Candidate에게는 투표하지 않는다.</p>
+<h3>경우 ① C가 Candidate가 되는 경우</h3>
+<pre><code class="language-text">C (Candidate), Log 없음 ── RequestVote ──→ A (Follower), Log 1개 보유
+</code></pre>
+<p>A가 C의 투표 요청을 거절한다.</p>
+<p>C는 자기 표 1개만 확보하므로 당선될 수 없다.</p>
+<h3>경우 ② A가 Candidate가 되는 경우</h3>
+<p>다음은 A가 새로운 선거에 출마한 경우이다.</p>
+<pre><code class="language-text">A (Candidate), Log 1개 보유 ── RequestVote ──→ C (Follower), Log 없음
+</code></pre>
+<p>C가 A에게 투표한다.</p>
+<p>새로운 Term에서 A는 자기 표와 C의 표를 얻어 당선된다.</p>
+<p>결국 확정된 명령을 가지고 있는 A가 새로운 Leader로 선출된다.</p>
+<p>이것이 2일차에서 공부한 Leader Election과 오늘 공부한 Log Replication이 서로 연결되는 지점이다.</p>
+<p>실제 Raft에서는 단순히 로그의 길이만 비교하지 않고 마지막 Log Entry의 Term을 먼저 비교한다. 마지막 Term이 동일한 경우에는 로그의 길이를 비교한다. 자세한 이유는 4일차에서 공부하자. Raft-공부노트.pdf</p>
+<h2>STEP 10. 왜 Raft를 모델 체킹하는지 다시 생각해 보자</h2>
+<p>이제 1일차보다 훨씬 구체적으로 이해할 수 있을 거야.</p>
+<p>예를 들어 개발자가 Raft의 Commit 규칙을 잘못 구현했다고 가정하자.</p>
+<p>원래는 다음과 같이 동작해야 한다.</p>
+<p>과반수 복제 확인</p>
+<p>→ Commit</p>
+<p>→ Apply</p>
+<p>→ Client에게 완료 응답</p>
+<p>그런데 개발자가 실수해서 자신의 Log에 명령을 기록하자마자 Commit하도록 구현했다고 하자.</p>
+<ol>
+<li><p>Client가 Leader B에게 50만원 입금을 요청한다.</p>
+</li>
+<li><p>B가 자신의 Log에만 명령을 기록한다.</p>
+</li>
+<li><p>B가 잘못된 Commit 규칙으로 명령을 확정하고 실행한다.</p>
+</li>
+<li><p>Client에게 입금 완료 응답을 보낸다.</p>
+</li>
+<li><p>B가 다른 서버에게 복제하기 전에 고장 난다.</p>
+</li>
+<li><p>A가 새로운 Leader로 당선된다.</p>
+</li>
+</ol>
+<h3>7. 완료되었다고 응답한 50만원 입금 기록이 사라진다.</h3>
+<p>이것은 이해를 위해 만든 가상의 Raft 구현 버그이다.</p>
+<p>Model Checking을 수행하면 이러한 사건의 가능한 순서를 체계적으로 탐색하여 확정된 명령이 사라지는 실행 경로를 찾을 수 있다.</p>
+<p>네가 Spec2Maude로 실제 Raft 구현을 검증하려는 이유도 여기에 있다.</p>
+<p>나중에는 이런 가상 버그가 아니라 실제 C, Rust 라이브러리에 존재했던 버그를 대상으로 검증하게 되는 것이지.</p>
+<h2>3일차 핵심 용어 정리</h2>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>용어</th>
+<th>의미</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Log</td>
+<td>명령을 순서대로 기록한 목록</td>
+</tr>
+<tr>
+<td>Log Entry</td>
+<td>Log에 기록된 개별 명령 항목</td>
+</tr>
+<tr>
+<td>Index</td>
+<td>Log Entry의 위치</td>
+</tr>
+<tr>
+<td>Term</td>
+<td>해당 Log Entry가 기록된 선거 회차</td>
+</tr>
+<tr>
+<td>State Machine</td>
+<td>명령을 실행하여 상태를 변경하는 시스템</td>
+</tr>
+<tr>
+<td>Log Replication</td>
+<td>Leader의 로그를 Follower에게 복제하는 과정</td>
+</tr>
+<tr>
+<td>AppendEntries</td>
+<td>로그 복제 및 Heartbeat에 사용되는 RPC</td>
+</tr>
+<tr>
+<td>Commit</td>
+<td>로그 항목을 안전하게 확정하는 것</td>
+</tr>
+<tr>
+<td>Apply</td>
+<td>확정된 명령을 실제로 실행하는 것</td>
+</tr>
+<tr>
+<td>commitIndex</td>
+<td>확정되었다고 알고 있는 마지막 로그 번호</td>
+</tr>
+<tr>
+<td>lastApplied</td>
+<td>실제로 실행한 마지막 로그 번호</td>
+</tr>
+<tr>
+<td>Replicated State Machine</td>
+<td>동일한 명령을 복제하고 실행하는 상태 머신 구조</td>
+</tr>
+</tbody>
+</table></div>
+<p>오늘 설명에서는 이해를 위해 현재 Term에서 생성된 로그의 정상적인 복제 과정을 중심으로 설명했다. 이전 Term의 로그는 과반수에 복제되었다는 사실만으로 직접 Commit할 수 없다는 추가 규칙이 있다. 이것은 PDF 9~10페이지의 Figure 8과 함께 4일차에서 자세하게 공부할 것이다. Raft-공부노트.pdf</p>
+<h2>3일차 학습 완료 체크리스트</h2>
+<p>학습 달성도</p>
+<p>10/10</p>
+<ul>
+<li class="task-list-item"><p><input checked="" class="task-list-item-checkbox" type="checkbox"/>Log와 Log Entry가 무엇인지 이해한다.</p>
+</li>
+<li class="task-list-item"><p><input checked="" class="task-list-item-checkbox" type="checkbox"/>Index와 Term의 차이를 이해한다.</p>
+</li>
+<li class="task-list-item"><p><input checked="" class="task-list-item-checkbox" type="checkbox"/>Log와 State Machine의 차이를 이해한다.</p>
+</li>
+<li class="task-list-item"><p><input checked="" class="task-list-item-checkbox" type="checkbox"/>AppendEntries와 Log Replication의 관계를 이해한다.</p>
+</li>
+<li class="task-list-item"><p><input checked="" class="task-list-item-checkbox" type="checkbox"/>왜 모든 서버가 아닌 과반수에 복제하는지 이해한다.</p>
+</li>
+<li class="task-list-item"><p><input checked="" class="task-list-item-checkbox" type="checkbox"/>Append, Replication, Commit, Apply의 차이를 이해한다.</p>
+</li>
+<li class="task-list-item"><p><input checked="" class="task-list-item-checkbox" type="checkbox"/>commitIndex와 lastApplied의 차이를 이해한다.</p>
+</li>
+<li class="task-list-item"><p><input checked="" class="task-list-item-checkbox" type="checkbox"/>Commit 전과 Commit 후에 Leader가 고장 나는 경우의 차이를 이해한다.</p>
+</li>
+<li class="task-list-item"><p><input checked="" class="task-list-item-checkbox" type="checkbox"/>로그가 뒤처진 Candidate에게 투표하지 않는 이유를 이해한다.</p>
+</li>
+<li class="task-list-item"><p><input checked="" class="task-list-item-checkbox" type="checkbox"/>Log Replication과 관련된 구현 버그를 모델 체킹하는 이유를 이해한다.</p>
+</li>
+</ul>
+<h2>3일차 학습 완료!</h2>
+<p>오늘 가장 중요한 것은 Log에 명령을 기록하는 것, 명령을 확정하는 것, 명령을 실행하는 것은 서로 다른 행위라는 사실이야.</p>
+<p>이 차이를 완벽하게 이해했다면 Raft의 핵심 동작을 상당 부분 이해한 거야. 4일차에는 로그가 서로 달라졌을 때 어떻게 복구하는지, 그리고 Raft가 정확히 어떤 세부 규칙을 통해 안전성을 보장하는지 공부할 거야.</p>
+<h2>추가 설명: Client Retry와 Deduplication</h2>
+<p>응. 정확해. 클라이언트는 일정 시간 동안 처리 완료 응답을 받지 못하면 새로운 Leader에게 같은 명령을 다시 요청할 수 있어. 이를 Retry(재시도)라고 해.</p>
+<p>예를 들어 다음과 같은 순서로 진행돼.</p>
+<ol>
+<li><p>Client가 Leader B에게 x = x + 5를 요청한다.</p>
+</li>
+<li><p>B가 Log에 명령을 기록하지만, 복제하기 전에 고장 난다.</p>
+</li>
+<li><p>Client는 일정 시간 동안 응답을 기다린다.</p>
+</li>
+</ol>
+<h3>4. 응답이 오지 않아 Timeout이 발생한다.</h3>
+<ol start="5">
+<li><p>A가 새로운 Leader로 선출된다.</p>
+</li>
+<li><p>Client가 A에게 x = x + 5를 다시 요청한다.</p>
+</li>
+<li><p>A가 Log Replication, Commit, Apply를 수행한다.</p>
+</li>
+<li><p>Client에게 처리 완료 응답을 보낸다.</p>
+</li>
+</ol>
+<p>결과적으로 x = 10에서 x = 15가 되는 거야.</p>
+<p>그런데 여기서 또 다른 문제가 생겨.</p>
+<p>만약 B가 명령을 Commit하고 Apply까지 완료했는데, Client에게 응답을 보내기 직전에 고장 났다면?</p>
+<p>Client 입장에서는 명령이 실행됐는지 알 수 없어.</p>
+<pre><code class="language-text">Client: x = x + 5
+    ↓
+기존 Leader B: Commit 및 Apply 완료 (x = 15)
+    ↓
+응답 전 서버 고장
+    ↓
+Client Timeout 발생 → 같은 명령을 다시 요청
+    ↓
+새로운 Leader A: 중복 실행을 방지하지 않는다면 x = 20
+한 번만 요청한 연산이 두 번 실행되는 문제
+</code></pre>
+<p>Raft에서는 어떻게 해결할까?</p>
+<p>Client가 각 요청에 고유한 식별자(Request ID)를 부여하는 방법을 사용해.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>요청</th>
+<th>Request ID</th>
+<th>Command</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>최초 요청</td>
+<td>001</td>
+<td>x = x + 5</td>
+</tr>
+<tr>
+<td>재시도</td>
+<td>001</td>
+<td>x = x + 5</td>
+</tr>
+<tr>
+<td>새로운 요청</td>
+<td>002</td>
+<td>x = x + 5</td>
+</tr>
+</tbody>
+</table></div>
+<p>State Machine은 이미 처리한 요청의 식별자와 실행 결과를 기억해 둔다.</p>
+<p>따라서 새로운 Leader가 001 요청을 다시 받으면 이미 실행된 명령이라는 것을 확인하고, 재실행하지 않고 기존 결과를 반환한다.</p>
+<p>이를 <strong>Deduplication(중복 제거)</strong>이라고 한다.</p>
+<p>실제로 Raft 원본 논문의 Section 8. Client Interaction에서 이 문제와 해결 방법을 설명하고 있어. 다만 이러한 중복 실행 방지 기능은 기본 로그 복제만으로 자동 보장되는 것이 아니라 별도로 구현해야 해. tamnd.github.io+1</p>
+<p>핵심은 다음 두 가지야.</p>
+<ul>
+<li><p>Retry: 요청이 처리되지 않았을 가능성에 대비한다.</p>
+</li>
+<li><p>Deduplication: 이미 처리된 요청이 중복 실행되는 것을 방지한다.</p>
+</li>
+</ul>
+<p>이것 역시 분산 시스템에서 모델 체킹으로 검증할 수 있는 좋은 성질이야.</p>
+<h2>추가 설명: 비동기 실행과 Interleaving</h2>
+<p>맞아. 지금까지 내가 설명한 것은 이해하기 쉽게 가능한 실행 경로 하나를 시간 순서대로 보여 준 것이야.</p>
+<p>실제 Raft는 그렇게 일직선으로 동작하지 않아. 바로 이 부분이 분산 시스템의 검증이 어려운 핵심 이유야.</p>
+<h3>1. 지금까지 공부한 Raft</h3>
+<p>지금까지는 다음과 같이 순차적으로 설명했어.</p>
+<pre><code class="language-text">Client 요청 → Leader의 Log 기록 → Follower에게 복제
+→ 과반수 복제 확인 → Commit → Apply → Client에게 응답
+</code></pre>
+<p>이것은 하나의 명령이 정상적으로 처리되는 실행 경로야.</p>
+<p>하지만 실제 분산 시스템에서는 서버 A, B, C와 Client가 각각 독립적으로 동작하고, 메시지가 언제 도착할지도 정해져 있지 않아.</p>
+<h3>2. 실제 Raft의 동작</h3>
+<p>Leader B가 A와 C에게 AppendEntries를 전송했다고 가정하자.</p>
+<pre><code class="language-text">Client          B (Leader)           A (Follower)        C (Follower)
+  | -- 요청 --&gt;    |                       |                    |
+  |                | ---- AppendEntries --&gt;|                    |
+  |                | ------------------------------------------&gt; | 지연
+  |                | &lt;--- 성공 응답 --------|                    |
+  |                | Commit / Apply        |                    |
+  | &lt;-- 완료 ------|                       |                    |
+  |                |                       |            뒤늦게 수신
+</code></pre>
+<p>시간은 위에서 아래로 흐른다. Client가 완료 응답을 받은 이후에도 C는 이전 메시지를 아직 받지 못했을 수 있다.</p>
+<p>실제로는 다음과 같은 상황들이 모두 가능해.</p>
+<ul>
+<li><p>A보다 C가 먼저 메시지를 받을 수 있다.</p>
+</li>
+<li><p>A와 C 모두 메시지를 받았지만 성공 응답이 지연될 수 있다.</p>
+</li>
+<li><p>메시지가 전달되는 도중에 Leader가 고장 날 수 있다.</p>
+</li>
+<li><p>Log Replication 도중에 새로운 Client 요청이 들어올 수 있다.</p>
+</li>
+<li><p>Log Replication 도중에 다른 서버가 Election Timeout으로 선거를 시작할 수 있다.</p>
+</li>
+</ul>
+<p>즉, 여러 사건이 독립적으로 발생하고 서로 뒤섞일 수 있어. 이를 <strong>Interleaving(실행 교차)</strong>이라고 해.</p>
+<h3>3. 따라서 실제 실행은 여러 갈래로 나뉜다.</h3>
+<pre><code class="language-text">Leader B가 AppendEntries를 전송
+    ├─ A에게 먼저 전달
+    ├─ C에게 먼저 전달
+    └─ B가 고장
+</code></pre>
+<p>실제로는 이보다 훨씬 많은 분기가 존재한다.</p>
+<p>물론 아무 순서로나 실행할 수 있다는 것은 아니야. 예를 들어 명령을 Commit하기 전에 Apply해서는 안 된다는 인과관계와 알고리즘의 규칙은 여전히 존재해.</p>
+<p>하지만 그 규칙을 만족하는 실행 순서는 매우 다양할 수 있어.</p>
+<h3>4. 이게 바로 네 연구에서 Model Checking이 필요한 이유야.</h3>
+<p>Maude 관점에서 생각하면 이해하기 쉬울 거야.</p>
+<p>전체 분산 시스템의 상태를 다음과 같이 표현한다고 가정하자.</p>
+<pre><code class="language-text">System(
+    Client,
+    ServerA,
+    ServerB,
+    ServerC,
+    Network
+</code></pre>
+<p>)</p>
+<p>그리고 여러 Rewrite Rule이 존재하는 거야.</p>
+<pre><code class="language-text">[deliver-message]
+[drop-message]
+[server-crash]
+[server-recover]
+[election-timeout]
+[client-retry]
+</code></pre>
+<p>하나의 시스템 상태에서 여러 Rewrite Rule이 동시에 적용 가능할 수 있어.</p>
+<p>어떤 Rule을 먼저 적용하느냐에 따라 서로 다른 상태에 도달하게 되지.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>일반적인 실행 테스트</th>
+<th>Model Checking</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>특정 실행 경로를 실행</td>
+<td>모델 내 가능한 실행 경로들을 체계적으로 탐색</td>
+</tr>
+<tr>
+<td>특정 메시지 순서</td>
+<td>다양한 메시지 순서</td>
+</tr>
+<tr>
+<td>특정 고장 시나리오</td>
+<td>다양한 고장 시나리오</td>
+</tr>
+<tr>
+<td>버그가 발생하는 순서를 놓칠 수 있음</td>
+<td>탐색 범위 내에서 성질 위반 경로를 발견할 수 있음</td>
+</tr>
+</tbody>
+</table></div>
+<p>여기서 작성한 Maude 상태와 Rule은 이해를 위한 개념적 예시야.</p>
+<p>Raft는 명령의 실행 순서를 합의하는 알고리즘이지, 분산 시스템에서 발생하는 모든 사건의 순서를 고정하는 알고리즘이 아니야.</p>
+<p>이처럼 비결정적인(Non-deterministic) 환경에서도 이미 확정된 명령이 사라지지 않는지, 같은 Term에 두 Leader가 선출되지 않는지 등을 검증하는 것이 Raft Model Checking의 핵심이야.</p>
+<p>지금 네가 의문을 가진 부분이 사실 Raft를 왜 모델 체킹해야 하는지 이해하는 데 가장 중요한 부분이야.</p>
+<p>그니까 한마디로 표현하면 asynchronous한거네?</p>
+<p>응, 정확해. Raft는 비동기적(Asynchronous)으로 동작하는 분산 합의 알고리즘이야.</p>
+<p>각 서버가 독립적으로 동작하고, 메시지의 전송과 수신이 동시에 이루어지지 않으며, 메시지의 도착 시간과 순서도 달라질 수 있어.</p>
+<p>다만 관련 개념 세 가지를 구분해 두면 좋아.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>개념</th>
+<th>의미</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Asynchrony (비동기성)</td>
+<td>각 서버가 독립적으로 동작하며 메시지 전달 시간이 일정하지 않음</td>
+</tr>
+<tr>
+<td>Concurrency (동시성)</td>
+<td>여러 서버에서 여러 작업이 동시에 진행될 수 있음</td>
+</tr>
+<tr>
+<td>Non-determinism (비결정성)</td>
+<td>동일한 초기 상태에서도 사건의 발생 순서에 따라 실행 경로가 달라짐</td>
+</tr>
+</tbody>
+</table></div>
+<p>이러한 특성 때문에 가능한 실행 경로가 매우 많아지고, Model Checking이 유용해지는 거야.</p>
+<p>단, 엄밀하게는 Raft의 Safety는 비동기적 환경에서도 보장하도록 설계되지만, Liveness는 네트워크가 충분히 안정되는 등의 시간적 가정이 필요해.</p>
+<p>결국 Raft의 핵심은 비동기적인 분산 환경에서 명령의 실행 순서에 안전하게 합의하는 것이야.</p>
+<h2>추가 설명: STEP 9 재설명</h2>
+<p>맞아. 기존 설명에서는 왜 로그가 없는 C가 Leader가 되면 문제가 발생하는지에 대한 과정이 빠져 있었어. 그리고 Commit된 명령을 보존해야 하는 이유가 반드시 Client에게 응답했기 때문인 것도 아니야. Client에게 응답하지 않았더라도 이미 Commit된 명령은 보존되어야 해.</p>
+<p>이 부분을 포함해서 노트에 다시 정리할 수 있도록 설명할게.</p>
+<h2>STEP 9. Leader가 Commit한 후 고장 나면 어떻게 될까?</h2>
+<h3>① Leader가 명령을 Commit한다.</h3>
+<p>Leader B가 Client에게 x = x + 5라는 명령을 받았다고 가정하자.</p>
+<p>B는 자신의 Log에 명령을 기록하고 A에게 복제하는 데 성공했다. 하지만 C에게 보낸 메시지는 유실되었다.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>서버 A</th>
+<th>서버 B</th>
+<th>서버 C</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Follower / Term 1</td>
+<td>Leader / Term 1</td>
+<td>Follower / Term 1</td>
+</tr>
+<tr>
+<td>Index 1 / Term 1: x = x + 5</td>
+<td>Index 1 / Term 1: x = x + 5</td>
+<td>Log 비어 있음</td>
+</tr>
+</tbody>
+</table></div>
+<p>B는 자신과 A, 총 2대에 현재 Term의 명령이 복제되었음을 확인하고 Commit한다.</p>
+<p>이후 B는 명령을 Apply하여 x = 15로 변경하고 Client에게 처리 완료 응답을 보낸다.</p>
+<h3>② Leader B가 고장 난다.</h3>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>서버 A</th>
+<th>서버 B</th>
+<th>서버 C</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Follower</td>
+<td>고장</td>
+<td>Follower</td>
+</tr>
+<tr>
+<td>Index 1 / Term 1: x = x + 5</td>
+<td>Index 1 / Term 1: x = x + 5</td>
+<td>Log 비어 있음</td>
+</tr>
+</tbody>
+</table></div>
+<p>이제 Leader가 사라졌으므로 A와 C 중 한 대를 새로운 Leader로 선출해야 한다.</p>
+<p>그런데 A와 C의 Log는 서로 다르다.</p>
+<ul>
+<li><p>A는 이미 Commit된 명령을 가지고 있다.</p>
+</li>
+<li><p>C는 해당 명령의 존재 자체를 모른다.</p>
+</li>
+</ul>
+<p>그렇다면 A와 C 중 누가 새로운 Leader가 되어야 할까?</p>
+<h3>③ 만약 C가 Leader로 선출된다면? (가상의 잘못된 상황)</h3>
+<p>Raft에 로그를 확인하는 선거 규칙이 없어서 C가 Term 2의 Leader로 선출되었다고 가정해 보자.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>A (Follower)</th>
+<th>C (Leader)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Term 2</td>
+<td>Term 2</td>
+</tr>
+<tr>
+<td>Index 1 / Term 1: x = x + 5</td>
+<td>Log 비어 있음</td>
+</tr>
+</tbody>
+</table></div>
+<p>이때 새로운 Client가 C에게 x = x * 2라는 명령을 보냈다고 하자.</p>
+<p>C는 자신의 Log가 비어 있으므로 새로운 명령을 Index 1에 기록한다.</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>A (Follower)</th>
+<th>C (Leader)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Index 1 / Term 1: x = x + 5</td>
+<td>Index 1 / Term 2: x = x * 2</td>
+</tr>
+</tbody>
+</table></div>
+<p>문제가 발생했다. 동일한 Index 1에 서로 다른 명령이 존재한다.</p>
+<p>Leader C는 자신의 Log를 Follower A에게 복제하려고 한다.</p>
+<p>Raft의 로그 복제 규칙에는 Follower의 로그가 Leader의 로그와 충돌하면 충돌하는 부분을 교체하는 규칙이 있다.</p>
+<p>A가 아직 B의 Commit 사실을 전달받지 못한 상황이라고 가정하면 다음과 같은 문제가 발생할 수 있다.</p>
+<pre><code class="language-text">C (Leader) : Index 1 / Term 2: x = x * 2
+    ↓ AppendEntries
+A (Follower) : 기존 Index 1: x = x + 5
+    ↓ 기존 명령 삭제
+새로운 Index 1 / Term 2: x = x * 2
+이미 Commit된 명령이 새로운 Leader의 Log에서 유실된다.
+</code></pre>
+<p>결과적으로 Client에게 이미 처리 완료라고 응답했던 x = x + 5라는 명령이 사라지게 된다.</p>
+<p>은행으로 비유하면 입금이 완료되었다고 알려줬는데, Leader가 변경되면서 입금 기록이 사라지는 것과 같다.</p>
+<p>따라서 Raft는 애초에 이러한 C가 Leader로 선출되지 못하도록 해야 한다.</p>
+<h3>④ Raft는 어떻게 해결하는가?</h3>
+<p>Raft의 Leader Election에는 다음과 같은 규칙이 존재한다.</p>
+<p>자신보다 Log가 뒤처진 Candidate에게는 투표하지 않는다.</p>
+<h3>경우 1. C가 Candidate가 되는 경우</h3>
+<pre><code class="language-text">C (Candidate), Log 비어 있음 ── RequestVote ──→ A (Follower), Log x = x + 5
+A: "너의 Log가 나보다 뒤처져 있으므로 투표하지 않겠다."
+C의 득표수: 1 / 3
+과반수 확보 실패 → Leader 선출 실패
+</code></pre>
+<p>C는 자신의 표만 얻었기 때문에 Leader가 될 수 없다.</p>
+<h3>경우 2. A가 새로운 선거에 출마하는 경우</h3>
+<pre><code class="language-text">A (Candidate), Log x = x + 5 ── RequestVote ──→ C (Follower), Log 비어 있음
+C: "너의 Log가 나보다 최신이므로 투표하겠다."
+A의 득표수: 2 / 3
+과반수 확보 성공 → Leader 선출 성공
+</code></pre>
+<p>A는 자신의 표와 C의 표를 얻어 새로운 Leader로 선출된다.</p>
+<h3>⑤ 새로운 Leader가 Log Replication을 재개한다.</h3>
+<p>새로운 Leader A는 C에게 기존 명령인 x = x + 5를 복제한다.</p>
+<pre><code class="language-text">A (Leader), Index 1 / Term 1: x = x + 5
+    ↓ AppendEntries
+C (Follower), Index 1 / Term 1: x = x + 5
+</code></pre>
+<p>Leader가 변경되었음에도 기존에 Commit된 명령이 보존된다.</p>
+<p>결과적으로 기존 Leader B가 고장 났음에도 불구하고 이미 Commit된 명령은 사라지지 않는다.</p>
+<p>왜 이러한 규칙이 중요한가?</p>
+<p>Raft가 보장하는 대표적인 Safety Property 중 하나가 Leader Completeness이다.</p>
+<p>Leader Completeness: 어떤 Log Entry가 특정 Term에서 Commit되었다면, 이후 모든 Term에서 선출되는 Leader의 Log에는 해당 Entry가 반드시 존재해야 한다.</p>
+<p>쉽게 말하면 Leader가 몇 번이나 바뀌더라도 이미 Commit된 명령은 사라져서는 안 된다는 것이다.</p>
+<p>이러한 성질을 보장하기 위해 Leader Election 과정에서 Candidate의 Log를 검사하는 것이다.</p>
+<p>참고로 실제 Raft에서는 로그의 길이만 비교하지 않는다. 마지막 Log Entry의 Term을 먼저 비교하고, Term이 동일할 때 길이를 비교한다. 이 상세 규칙과 이전 Term의 Commit 문제는 4일차에서 공부할 것이다.</p>
+<p>핵심 요약</p>
+<div class="table-wrap"><table>
+<thead>
+<tr>
+<th>상황</th>
+<th>결과</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Commit 이전에 Leader 고장</td>
+<td>해당 명령이 사라질 수 있음</td>
+</tr>
+<tr>
+<td>Commit 이후에 Leader 고장</td>
+<td>해당 명령이 반드시 보존되어야 함</td>
+</tr>
+<tr>
+<td>뒤처진 Candidate</td>
+<td>최신 로그를 가진 서버가 투표를 거절함</td>
+</tr>
+<tr>
+<td>새로운 Leader 선출</td>
+<td>기존에 Commit된 명령이 보존됨</td>
+</tr>
+</tbody>
+</table></div>
+<p>결국 Leader Election은 단순히 새로운 대장을 뽑는 과정이 아니라, 이미 Commit된 명령을 안전하게 보존할 수 있는 새로운 Leader를 선출하는 과정인 거야.</p>
+<p>이것이 Leader Election과 Log Replication이 서로 연결되는 이유야.</p>
+<hr/>
+</article>
+<nav class="pager" data-pager aria-label="이전 글과 다음 글"></nav>
+</main>
+<nav class="toc" aria-label="이 글의 목차"></nav>
+</div>
+</body>
+</html>

@@ -1,0 +1,13 @@
+# OS and editor files
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Local preview and build artifacts
+node_modules/
+dist/
+.cache/
+.env
+.env.*
+!.env.example
