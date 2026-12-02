@@ -5,20 +5,21 @@
  *   id     : 페이지를 구분하는 이름 (data-page와 같아야 함)
  *   title  : 메뉴에 보이는 이름
  *   href   : 사이트 맨 위 폴더 기준 경로
+ *   desc   : 목록 카드에 보이는 한 줄 설명 (합니다체)
  *   status : "done"(정리 완료) | "wip"(작성 중) | 없음
  */
 const TREE = [
   { id: "wasm", title: "Wasm 모델 체킹 벤치마크", href: "wasm-model-checking/index.html", children: [
-    { id: "raft", title: "Raft", href: "wasm-model-checking/raft/index.html", children: [
-      { id: "raft-basics", title: "Raft 기본 개념", href: "wasm-model-checking/raft/basics/index.html", children: [
-        { id: "raft-ch1", title: "CH1 분산 시스템과 Consensus", href: "wasm-model-checking/raft/basics/ch1.html", status: "done" },
-        { id: "raft-ch2", title: "CH2 Leader Election", href: "wasm-model-checking/raft/basics/ch2.html", status: "done" },
-        { id: "raft-ch3", title: "CH3 Log Replication & Commit", href: "wasm-model-checking/raft/basics/ch3.html", status: "done" },
-        { id: "raft-ch4", title: "CH4 Raft 상세 알고리즘", href: "wasm-model-checking/raft/basics/ch4.html", status: "done" },
-        { id: "raft-ch5", title: "CH5 Safety, Liveness & Model Checking", href: "wasm-model-checking/raft/basics/ch5.html", status: "done" },
+    { id: "raft", title: "Raft", href: "wasm-model-checking/raft/index.html", desc: "합의 알고리즘입니다. 순서에 따라 터지는 분산 버그를 찾는 첫 번째 벤치마크입니다.", children: [
+      { id: "raft-basics", title: "Raft 기본 개념", href: "wasm-model-checking/raft/basics/index.html", desc: "분산 시스템과 합의, 리더 선출, 로그 복제와 commit, Figure 2, safety와 liveness를 다룹니다.", children: [
+        { id: "raft-ch1", title: "CH1 분산 시스템과 Consensus", href: "wasm-model-checking/raft/basics/ch1.html", desc: "서버를 왜 여러 대 두는지, 무엇이 어려운지, Raft가 이를 어떻게 풀고 왜 모델 체킹 대상인지 살펴봅니다.", status: "done" },
+        { id: "raft-ch2", title: "CH2 Leader Election", href: "wasm-model-checking/raft/basics/ch2.html", desc: "세 가지 서버 상태와 heartbeat, election timeout, term을 정리하고, 표가 갈릴 때 어떻게 되는지 살펴봅니다.", status: "done" },
+        { id: "raft-ch3", title: "CH3 Log Replication & Commit", href: "wasm-model-checking/raft/basics/ch3.html", desc: "로그와 상태 머신, 과반수 복제와 commit을 정리하고, 리더가 고장 날 때 일어나는 일을 따라갑니다.", status: "done" },
+        { id: "raft-ch4", title: "CH4 Raft 상세 알고리즘", href: "wasm-model-checking/raft/basics/ch4.html", desc: "논문 Figure 2의 규칙을 한 줄씩 읽고, Figure 7·8로 꼬인 로그와 commit 규칙을 따라갑니다.", status: "done" },
+        { id: "raft-ch5", title: "CH5 Safety, Liveness & Model Checking", href: "wasm-model-checking/raft/basics/ch5.html", desc: "Raft가 지켜야 하는 성질을 정리하고, 이를 LTL 모델 체킹으로 검사하는 방법을 살펴봅니다.", status: "done" },
       ]},
-      { id: "willemt", title: "willemt/raft", href: "wasm-model-checking/raft/willemt-raft/index.html", status: "wip", children: [
-        { id: "willemt-log", title: "willemt-log.c 읽기", href: "wasm-model-checking/raft/willemt-raft/willemt-log.html", status: "wip" },
+      { id: "willemt", title: "willemt/raft", href: "wasm-model-checking/raft/willemt-raft/index.html", desc: "C로 구현된 Raft 라이브러리를 하네스와 함께 Wasm으로 빌드하고, Maude 네트워크 모델과 연결합니다.", status: "wip", children: [
+        { id: "willemt-log", title: "willemt-log.c 읽기", href: "wasm-model-checking/raft/willemt-raft/willemt-log.html", desc: "하네스 willemt-log.c를 원본 줄 순서대로 읽습니다. 서버 준비와 메시지 보내기·받기를 다룹니다.", status: "wip" },
       ]},
     ]},
   ]},
@@ -80,6 +81,7 @@ const STATUS_LABEL = { done: "정리 완료", wip: "작성 중", planned: "작�
     <button class="icon-btn menu-btn" type="button" aria-label="메뉴 열기" aria-expanded="false" aria-controls="sidebar">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
     <a class="brand" href="${root}index.html"><span class="brand-dot" aria-hidden="true"></span>Minsung’s Study Blog</a>
+    <a class="top-link" href="https://minsung-phy.github.io/">Minsung Lee <span aria-hidden="true">↗</span></a>
     <button class="icon-btn theme-btn" type="button" aria-label="다크 모드 전환">
       <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
       <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg></button>`;
@@ -89,7 +91,7 @@ const STATUS_LABEL = { done: "정리 완료", wip: "작성 중", planned: "작�
   aside.id = "sidebar";
   aside.className = "sidebar";
   aside.setAttribute("aria-label", "사이트 메뉴");
-  aside.innerHTML = `<a class="home-link" href="${root}index.html"${pageId === "home" ? ' aria-current="page"' : ""}>홈</a>${navList(TREE, 0)}`;
+  aside.innerHTML = `<a class="home-link" href="${root}index.html"${pageId === "home" ? ' aria-current="page"' : ""}>홈</a>${navList(TREE, 0)}<a class="side-link" href="https://minsung-phy.github.io/">Minsung Lee <span aria-hidden="true">↗</span></a>`;
   const layout = document.querySelector(".layout");
   if (layout) layout.prepend(aside);
 
@@ -120,48 +122,32 @@ const STATUS_LABEL = { done: "정리 완료", wip: "작성 중", planned: "작�
       .join('<span aria-hidden="true">›</span>');
   }
 
-  /* ---------- 하위 글 카드 ---------- */
+  /* ---------- 가로 카드 한 장 ---------- */
+  function rowCard(n, extra) {
+    const desc = n.desc ? `<span class="row-desc">${esc(n.desc)}</span>` : "";
+    return `<a class="row" href="${url(n)}"><span class="row-main"><span class="row-title">${esc(n.title)}</span>${desc}</span>${badge(n)}${extra || ""}</a>`;
+  }
+
+  /* ---------- 하위 글 목록 ---------- */
   document.querySelectorAll("[data-children]").forEach(slot => {
-    const node = slot.dataset.children === "__root__" ? { children: TREE } : byId[slot.dataset.children];
+    const node = byId[slot.dataset.children];
     if (!node || !node.children) return;
-    slot.classList.add("cards");
-    slot.innerHTML = node.children.map(n => {
-      const desc = slot.querySelector(`[data-desc="${n.id}"]`);
-      const text = desc ? desc.innerHTML : "";
-      const count = n.children ? `<span class="card-count">글 ${n.children.filter(c => c.href).length}개</span>` : "";
-      const inner = `<div class="card-top">${badge(n)}${count}</div><h3>${esc(n.title)}</h3>${text ? `<p>${text}</p>` : ""}`;
-      return n.href ? `<a class="card" href="${url(n)}">${inner}</a>` : `<div class="card card-planned">${inner}</div>`;
-    }).join("");
+    slot.classList.add("rows");
+    slot.innerHTML = node.children.filter(n => n.href).map(n => rowCard(n)).join("");
   });
 
-  /* ---------- 홈: 전체 글 목록 ----------
-   * 맨 위 주제마다 한 묶음. 그 아래에서 "글만 들고 있는 항목"(예: Raft 기본 개념)을
-   * 카드 하나로 보여 주고, 카드 안에 글 제목을 나열한다. */
+  /* ---------- 홈: 주제마다 제목 하나, 그 아래 "글을 모아 둔 항목"(예: Raft 기본 개념)마다 카드 한 장 ---------- */
   const indexSlot = document.querySelector("[data-index]");
   if (indexSlot) {
     const groupsUnder = top => flat.filter(n =>
-      n.children && n.children.some(c => !c.children) && ancestors(n.id).includes(top));
-    indexSlot.innerHTML = TREE.map(top => {
-      const groups = groupsUnder(top);
-      const cards = groups.map(g => {
-        const path = ancestors(g.id).filter(a => a !== top).map(a => esc(a.title)).join(" › ");
-        const posts = g.children.filter(c => c.href && !c.children);
-        return `<section class="group">
-          <header class="group-head">
-            ${path ? `<span class="group-path">${path}</span>` : ""}
-            <a class="group-title" href="${url(g)}">${esc(g.title)}</a>
-            <span class="group-meta">${badge(g)}<span>글 ${posts.length}개</span></span>
-          </header>
-          <ol class="post-list">${posts.map(p => `
-            <li><a href="${url(p)}"><span class="post-title">${esc(p.title)}</span>${p.status === "wip" ? badge(p) : ""}<span class="post-arrow" aria-hidden="true">→</span></a></li>`).join("")}
-          </ol>
-        </section>`;
-      }).join("");
-      return `<section class="topic">
-        <h2 class="topic-title"><a href="${url(top)}">${esc(top.title)}</a></h2>
-        <div class="groups">${cards}</div>
-      </section>`;
-    }).join("");
+      n.href && n.children && n.children.some(c => !c.children) && ancestors(n.id).includes(top));
+    indexSlot.innerHTML = TREE.map(top => `<section class="topic">
+      <h2><a href="${url(top)}">${esc(top.title)}</a></h2>
+      <div class="rows">${groupsUnder(top).map(g => {
+        const count = g.children.filter(c => c.href && !c.children).length;
+        return rowCard(g, `<span class="row-count">${count}편</span>`);
+      }).join("")}</div>
+    </section>`).join("");
   }
 
   /* ---------- 이전 / 다음 글 ---------- */
