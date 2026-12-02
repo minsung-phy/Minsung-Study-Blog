@@ -136,17 +136,14 @@ const STATUS_LABEL = { done: "정리 완료", wip: "작성 중", planned: "작�
     slot.innerHTML = node.children.filter(n => n.href).map(n => rowCard(n)).join("");
   });
 
-  /* ---------- 홈: 주제마다 제목 하나, 그 아래 "글을 모아 둔 항목"(예: Raft 기본 개념)마다 카드 한 장 ---------- */
+  /* ---------- 홈: 주제마다 제목 하나, 그 바로 아래 항목(예: Raft)마다 카드 한 장 ---------- */
   const indexSlot = document.querySelector("[data-index]");
   if (indexSlot) {
-    const groupsUnder = top => flat.filter(n =>
-      n.href && n.children && n.children.some(c => !c.children) && ancestors(n.id).includes(top));
+    const postCount = n => n.children ? n.children.reduce((k, c) => k + postCount(c), 0) : (n.href ? 1 : 0);
     indexSlot.innerHTML = TREE.map(top => `<section class="topic">
       <h2><a href="${url(top)}">${esc(top.title)}</a></h2>
-      <div class="rows">${groupsUnder(top).map(g => {
-        const count = g.children.filter(c => c.href && !c.children).length;
-        return rowCard(g, `<span class="row-count">${count}편</span>`);
-      }).join("")}</div>
+      <div class="rows">${(top.children || []).filter(n => n.href).map(n =>
+        rowCard(n, `<span class="row-count">${postCount(n)}편</span>`)).join("")}</div>
     </section>`).join("");
   }
 
