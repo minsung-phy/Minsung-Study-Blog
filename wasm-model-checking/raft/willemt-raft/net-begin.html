@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="ko" data-root="../../../" data-page="net-begin-example">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>예제 따라가기: 투표 요청 한 번 왕복 · Minsung’s Study Blog</title>
+<meta name="description" content="서버 1의 투표 요청 하나가 willemt-log.c, host.maude, net.maude를 거쳐 서버 2에 도착하고, 응답을 받은 서버 1이 리더가 될 때까지 실제 실행 값으로 따라갑니다.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="../../../assets/site.css">
+<script src="../../../assets/site.js" defer></script>
+<style>
+.easy { display: block; margin-top: .2rem; color: var(--ink-2); font-size: .9em; }
+.file-tag { display: inline-block; padding: .05rem .4rem; border-radius: 5px; font-size: .82rem; font-weight: 700; white-space: nowrap; }
+.file-tag.c { background: var(--sunken); color: var(--ink); border: 1px solid var(--line-strong); }
+.file-tag.host { background: var(--amber-soft); color: var(--ink); }
+.file-tag.net { background: var(--accent-soft); color: var(--accent-ink); }
+.prose .walk { margin: .8rem 0 1rem; padding: 0; list-style: none; counter-reset: f; }
+.prose .walk li { position: relative; display: block; margin: 0; padding: .55rem .6rem .55rem 2.4rem; border-left: 2px solid var(--line-strong); background: none; font-weight: 400; font-size: 1rem; }
+.prose .walk li + li { border-top: 1px dashed var(--line); }
+.prose .walk li::before { counter-increment: f; content: counter(f); position: absolute; left: .55rem; top: .6rem; width: 1.3rem; height: 1.3rem; border-radius: 50%; background: var(--surface); border: 1px solid var(--line-strong); font-size: .75rem; text-align: center; line-height: 1.25rem; }
+.prose .walk li .file-tag { margin-right: .3rem; }
+.prose .walk li code { overflow-wrap: anywhere; }
+.terms { margin: 1rem 0; }
+.ba { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .6rem; margin: .8rem 0 1rem; }
+.ba > div { min-width: 0; padding: .7rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.ba > div.after { border-color: var(--accent); }
+.ba h4 { margin: 0 0 .4rem; font-size: .95rem; }
+.ba pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 46rem) { .ba { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<div class="layout">
+<main class="main" id="main">
+<nav class="crumbs" data-crumbs aria-label="현재 위치"></nav>
+<header class="page-head">
+<span class="eyebrow">willemt/raft · 코드 읽기</span>
+<h1>예제 따라가기: 투표 요청 한 번 왕복</h1>
+<p class="lead">서버 1이 서버 2에 보낸 투표 요청 하나를 따라갑니다. 요청이 나가고, 서버 2가 표를 주고, 서버 1이 리더가 될 때까지 세 파일이 각각 무슨 일을 하는지 실제 실행 값으로 봅니다.</p>
+<div class="meta"><span class="badge badge-wip">작성 중</span></div>
+</header>
+<article class="prose">
+
+<h2 id="terms">먼저 알아 둘 말 6개</h2>
+<div class="table-wrap terms">
+<table>
+  <thead><tr><th scope="col">말</th><th scope="col">뜻</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">export</th><td>Wasm 프로그램이 바깥에 열어 둔 함수. 바깥(Maude)이 부릅니다.<span class="easy">예: <code>periodic</code>, <code>recv_words</code>, <code>recv_end</code></span></td></tr>
+    <tr><th scope="row">import</th><td>Wasm 프로그램이 바깥에 부탁하는 함수. 바깥(<code>host.maude</code>)이 처리합니다.<span class="easy">예: <code>net_begin</code>, <code>net_words</code>, <code>persist_term</code></span></td></tr>
+    <tr><th scope="row"><code>OUT</code></th><td>서버 하나가 <strong>이번 호출 중에</strong> 보낸 메시지를 잠시 적어 두는 칸<span class="easy">아직 네트워크에 나가지 않은 상태</span></td></tr>
+    <tr><th scope="row"><code>msg(보낸, 받는, 내용, 번호)</code></th><td>네트워크에 떠 있는, 아직 도착하지 않은 메시지 하나</td></tr>
+    <tr><th scope="row">rule</th><td>Maude가 고르는 "다음에 일어날 일" 하나<span class="easy">이 예제에서는 <code>tick</code>(시간 흐름)과 <code>deliver</code>(메시지 도착)만 씁니다</span></td></tr>
+    <tr><th scope="row"><code>commit</code></th><td>export 호출이 끝난 뒤 <code>OUT</code>의 메시지를 <code>msg</code>로 바꿔 네트워크에 올리는 식</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="files">0. 세 파일의 역할</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">파일</th><th scope="col">무엇인가</th><th scope="col">이 예제에서 하는 일</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><span class="file-tag c">willemt-log.c</span></th><td>Wasm으로 컴파일되는 하네스. Raft 라이브러리를 감쌉니다.<span class="easy">Raft 메시지 구조체 ↔ 숫자 목록 변환</span></td><td>투표 요청을 숫자로 바꿔 <code>net_begin</code>/<code>net_words</code>로 보냄. 받은 숫자를 다시 구조체로 바꿔 Raft에 넘김.</td></tr>
+    <tr><th scope="row"><span class="file-tag host">host.maude</span></th><td>import 구현<span class="easy">Wasm이 바깥에 부탁한 일을 처리</span></td><td><code>net_begin</code>/<code>net_words</code>를 그 서버의 <code>OUT</code>에 적음. <code>persist_*</code>를 <code>TERM</code>/<code>VOTE</code>에 적음.</td></tr>
+    <tr><th scope="row"><span class="file-tag net">net.maude</span></th><td>네트워크와 시간<span class="easy">다음에 무슨 일이 일어날지 고르고, 메시지를 옮김</span></td><td><code>tick</code>으로 서버 1을 깨움. <code>commit</code>으로 <code>OUT</code>을 <code>msg</code>로 옮김. <code>deliver</code>로 <code>msg</code>를 받는 서버에 넣음.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="setup">1. 실행 설정</h2>
+<p>서버 3개, 서버 1에만 tick 2번을 줍니다. 메시지는 정해 둔 순서(서버 1→2, 그다음 2→1)로만 전달되게 했습니다(<code>--replay</code>, <code>--seq</code>).</p>
+<pre><code>python3 run.py --version fix --nodes 3 --election 1000 --request 500 --tick 1000 \
+  --ticks-per-node 2,0,0 --clock 1,2,3 --replay --seq d:1:2 --seq d:2:1 \
+  --command goal --goal "stepOf(S:RSoup) == 2" --name ex-c-reply</code></pre>
+<p>아래 상태는 모두 이 실행의 로그(<code>logs/ex-a-sent.log</code>, <code>ex-b-vote.log</code>, <code>ex-c-reply.log</code>)에서 그대로 가져왔습니다. 서버 기록 값(<code>TERM</code>, <code>VOTE</code>, <code>SENTC</code>)은 <code>--goal</code> 조건으로 따로 확인했습니다(<code>ex-a-check</code>, <code>ex-b-check</code>, <code>ex-c-check</code>, 모두 Solution 1).</p>
+
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">단계</th><th scope="col">rule</th><th scope="col">무슨 일</th><th scope="col">새로 생긴 <code>msg</code></th></tr></thead>
+  <tbody>
+    <tr><th scope="row">A</th><td><code>tick</code> (서버 1)</td><td>서버 1이 선거 시작, 투표 요청 2개를 보냄</td><td><code>msg(1, 2, 1 1 1 0 0, 0)</code><br><code>msg(1, 3, 1 1 1 0 0, 1)</code></td></tr>
+    <tr><th scope="row">B</th><td><code>deliver</code> 1→2</td><td>서버 2가 표를 주고 응답을 보냄</td><td><code>msg(2, 1, 2 1 1, 0)</code></td></tr>
+    <tr><th scope="row">C</th><td><code>deliver</code> 2→1</td><td>서버 1이 과반을 얻어 리더가 되고 AppendEntries를 보냄</td><td><code>msg(1, 2, 3 1 0 0 0 0, 2)</code><br><code>msg(1, 3, 3 1 0 0 0 0, 3)</code></td></tr>
+  </tbody>
+</table>
+</div>
+<p>숫자 목록의 첫 숫자가 메시지 종류입니다: <code>1</code> 투표 요청(RV), <code>2</code> 투표 응답(RVR), <code>3</code> AppendEntries(AE). 형식은 <a href="willemt-log.html#c6"><code>willemt-log.c</code> 6–8줄</a>에 있습니다.</p>
+
+<h2 id="a">2. 단계 A · <code>tick</code>: 서버 1이 투표 요청을 보냄</h2>
+<ol class="walk">
+  <li><span class="file-tag net">net.maude</span> <code>[tick]</code>이 서버 1을 고르고 export <code>periodic(1000)</code>을 실행합니다. 서버 1의 남은 tick이 2 → 1로 줄어듭니다. <a href="net.html#n193">193–195줄</a></li>
+  <li><span class="file-tag c">willemt-log.c</span> <code>periodic</code>이 <code>raft_periodic</code>을 부릅니다. 선거 시간이 지나 서버 1은 term 1의 후보가 됩니다. <a href="willemt-log.html#c146">146–150줄</a></li>
+  <li><span class="file-tag host">host.maude</span> Raft가 <code>persist_term(1, -1)</code>, <code>persist_vote(1)</code>을 불러 서버 1의 기록이 <code>TERM = 1</code>, <code>VOTE = 1</code>(자기 자신)이 됩니다. <a href="host.html#persist">host 4절</a></li>
+  <li><span class="file-tag c">willemt-log.c</span> Raft가 서버 2에 대해 콜백 <code>cb_send_rv</code>를 부릅니다. <code>put</code> 다섯 번으로 <code>[1, 1, 1, 0, 0]</code>을 모읍니다(종류 1, term 1, 후보 1, 마지막 index 0, 마지막 term 0). 그리고 <code>flush_to(2)</code>. <a href="willemt-log.html#c77">77–82줄</a></li>
+  <li><span class="file-tag c">willemt-log.c</span> <code>flush_to(2)</code>가 import 두 개를 부릅니다: <code>env_net_begin(2)</code>, 그다음 <code>env_net_words(5, 1, 1, 1, 0, 0, 0, 0, 0)</code>. <a href="willemt-log.html#c39">39–50줄</a></li>
+  <li><span class="file-tag host">host.maude</span> 두 import가 서버 1의 <code>OUT</code>을 바꿉니다(아래 표).</li>
+  <li>서버 3에 대해서도 4–6이 한 번 더 일어납니다.</li>
+  <li><span class="file-tag net">net.maude</span> <code>periodic</code>이 끝나면 <code>commit</code>이 <code>OUT</code>의 두 기록을 <code>msg</code> 두 개로 옮기고, 번호 0, 1을 붙입니다. <a href="net.html#n95">95–98줄</a></li>
+</ol>
+
+<h3 id="a-out"><code>net_begin(2)</code>, <code>net_words</code>: <code>OUT</code>이 바뀌는 모습</h3>
+<p>아래는 <code>host.maude</code>에서 두 호출을 Maude로 직접 계산한 결과입니다(<code>red hostCall(…)</code>, 서버 1의 처음 기록 <code>fresh(1, 1)</code>에서 시작).</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">import 호출</th><th scope="col">서버 1의 <code>OUT</code></th><th scope="col"><code>host.maude</code></th></tr></thead>
+  <tbody>
+    <tr><th scope="row">호출 전</th><td><code>nil</code><span class="easy">이번 호출에서 아직 보낸 것 없음</span></td><td></td></tr>
+    <tr><th scope="row"><code>net_begin(2)</code></th><td><code>{TO: 2 ; A: nil}</code><span class="easy">받는 서버 2번인 빈 메시지 하나 시작</span></td><td><a href="host.html#m30">30–31줄</a></td></tr>
+    <tr><th scope="row"><code>net_words(5, 1,1,1,0,0, 0,0,0)</code></th><td><code>{TO: 2 ; A: 1 1 1 0 0}</code><span class="easy">앞의 5개만 붙이고 뒤의 0 세 개는 버림</span></td><td><a href="host.html#m38">38–39줄</a></td></tr>
+  </tbody>
+</table>
+</div>
+<p>이 시점에는 아직 네트워크에 아무것도 없습니다. 메시지는 서버 1의 기록 안 <code>OUT</code>에만 있습니다. 네트워크(<code>msg</code>)로 나가는 것은 호출이 끝난 뒤 <code>commit</code>에서입니다.</p>
+
+<div class="ba">
+  <div><h4>단계 A 전</h4><pre><code>node(1, …, 2) &amp; node(2, …, 0) &amp; node(3, …, 0)</code></pre></div>
+  <div class="after"><h4>단계 A 후</h4><pre><code>node(1, …, 1) &amp; node(2, …, 0) &amp; node(3, …, 0)
+&amp; msg(1, 2, 1 1 1 0 0, 0)
+&amp; msg(1, 3, 1 1 1 0 0, 1)</code></pre></div>
+</div>
+<p class="easy">서버 1 기록: <code>TERM = 1</code>, <code>VOTE = 1</code>, <code>SENTC = 2</code>(지금까지 보낸 메시지 2개). 고장 횟수 칸(<code>drops(0)</code> 등)과 스크립트 칸은 생략했습니다.</p>
+
+<h2 id="b">3. 단계 B · <code>deliver</code> 1→2: 서버 2가 표를 줌</h2>
+<ol class="walk">
+  <li><span class="file-tag net">net.maude</span> <code>[deliver]</code>(여기서는 스크립트 버전 <code>[deliver-seq]</code>)가 <code>msg(1, 2, 1 1 1 0 0, 0)</code>을 soup에서 꺼냅니다. <a href="net.html#n102">102–104줄</a></li>
+  <li><span class="file-tag net">net.maude</span> <code>feed</code>가 서버 2의 export를 두 번 부릅니다: <code>recv_words(5, 1, 1, 1, 0, 0, 0, 0, 0)</code>, 그다음 <code>recv_end(1)</code>. <code>5</code>는 숫자 개수, <code>recv_end</code>의 <code>1</code>은 보낸 서버입니다. <a href="net.html#n68">68–76줄</a></li>
+  <li><span class="file-tag c">willemt-log.c</span> <code>recv_words</code>는 숫자 5개를 배열 <code>in</code>에 쌓기만 합니다. <a href="willemt-log.html#c176">176–184줄</a></li>
+  <li><span class="file-tag c">willemt-log.c</span> <code>recv_end(1)</code>이 첫 숫자 <code>1</code>을 보고 투표 요청 구조체 <code>{term 1, 후보 1, index 0, term 0}</code>을 만들어 <code>raft_recv_requestvote</code>에 넘깁니다. <a href="willemt-log.html#c197">197–202줄</a></li>
+  <li><span class="file-tag host">host.maude</span> Raft가 term을 1로 올리고 서버 1에 투표하면서 <code>persist_*</code>를 부릅니다. 서버 2의 기록이 <code>TERM = 1</code>, <code>VOTE = 1</code>이 됩니다.</li>
+  <li><span class="file-tag c">willemt-log.c</span> 응답 <code>[2, 1, 1]</code>(종류 2, term 1, 찬성 1)을 모아 <code>flush_to(1)</code>. 즉 <code>net_begin(1)</code>, <code>net_words(3, 2, 1, 1, 0, 0, 0, 0, 0)</code>. <a href="willemt-log.html#c203">203–204줄</a></li>
+  <li><span class="file-tag host">host.maude</span> 서버 2의 <code>OUT</code> = <code>{TO: 1 ; A: 2 1 1}</code>.</li>
+  <li><span class="file-tag net">net.maude</span> <code>commit</code>이 이것을 <code>msg(2, 1, 2 1 1, 0)</code>으로 옮깁니다. 서버 2가 처음 보낸 메시지라 번호는 0입니다.</li>
+</ol>
+<div class="ba">
+  <div><h4>단계 B 전</h4><pre><code>node(1, …) &amp; node(2, …) &amp; node(3, …)
+&amp; msg(1, 2, 1 1 1 0 0, 0)
+&amp; msg(1, 3, 1 1 1 0 0, 1)</code></pre></div>
+  <div class="after"><h4>단계 B 후</h4><pre><code>node(1, …) &amp; node(2, …) &amp; node(3, …)
+&amp; msg(1, 3, 1 1 1 0 0, 1)
+&amp; msg(2, 1, 2 1 1, 0)</code></pre></div>
+</div>
+<p class="easy">1→2 메시지는 사라지고, 2→1 응답이 생겼습니다. 1→3 메시지는 그대로 기다립니다. 서버 2 기록: <code>TERM = 1</code>, <code>VOTE = 1</code>, <code>SENTC = 1</code>.</p>
+<details>
+  <summary>5번 항목의 <code>persist_*</code> 호출 (실제 인자)</summary>
+  <p>서버 2는 <code>persist_term(1, 4294967295)</code>, 그다음 <code>persist_vote(1)</code>을 불렀습니다. 4294967295는 i32로 -1, 즉 "term을 1로 올리면서 투표는 아직 없음"이고, 이어서 서버 1에 투표합니다. 서버 1도 단계 A에서 같은 두 호출을 했습니다. 인자를 찍은 방법은 <a href="driver.html#example">driver.maude 읽기 4절</a>에 있습니다.</p>
+</details>
+
+<h2 id="c">4. 단계 C · <code>deliver</code> 2→1: 서버 1이 리더가 됨</h2>
+<ol class="walk">
+  <li><span class="file-tag net">net.maude</span> <code>deliver</code>가 <code>msg(2, 1, 2 1 1, 0)</code>을 꺼내 서버 1에 <code>recv_words(3, 2, 1, 1, 0, 0, 0, 0, 0)</code>, <code>recv_end(2)</code>를 부릅니다.</li>
+  <li><span class="file-tag c">willemt-log.c</span> 첫 숫자 <code>2</code> → <code>raft_recv_requestvote_response</code>. <a href="willemt-log.html#c207">207–210줄</a></li>
+  <li>Raft 안: 자기 표 1 + 서버 2의 표 1 = 2표, 3대 중 과반이므로 서버 1이 리더가 됩니다.</li>
+  <li><span class="file-tag c">willemt-log.c</span> 리더가 된 즉시 Raft가 서버 2, 3에 AppendEntries를 보냅니다. <code>cb_send_ae</code>가 <code>[3, 1, 0, 0, 0, 0]</code>(종류 3, term 1, prev index 0, prev term 0, commit 0, 엔트리 0개)을 만들어 <code>flush_to</code>. <a href="willemt-log.html#c84">84–100줄</a></li>
+  <li><span class="file-tag host">host.maude</span> 서버 1의 <code>OUT</code> = <code>{TO: 2 ; A: 3 1 0 0 0 0} {TO: 3 ; A: 3 1 0 0 0 0}</code>.</li>
+  <li><span class="file-tag net">net.maude</span> <code>commit</code>이 둘을 <code>msg</code>로 옮깁니다. 서버 1은 이미 2개를 보냈으므로(<code>SENTC = 2</code>) 번호는 2, 3입니다. 이제 <code>SENTC = 4</code>.</li>
+</ol>
+<div class="ba">
+  <div><h4>단계 C 전</h4><pre><code>node(1, …) &amp; node(2, …) &amp; node(3, …)
+&amp; msg(1, 3, 1 1 1 0 0, 1)
+&amp; msg(2, 1, 2 1 1, 0)</code></pre></div>
+  <div class="after"><h4>단계 C 후</h4><pre><code>node(1, …) &amp; node(2, …) &amp; node(3, …)
+&amp; msg(1, 2, 3 1 0 0 0 0, 2)
+&amp; msg(1, 3, 1 1 1 0 0, 1)
+&amp; msg(1, 3, 3 1 0 0 0 0, 3)</code></pre></div>
+</div>
+<p class="easy">서버 3은 아직 아무것도 받지 않았습니다. 스크립트 없이 돌리면, 다음에 1→3 투표 요청을 먼저 줄지 AppendEntries를 먼저 줄지 Maude가 둘 다 탐색합니다.</p>
+
+<h2 id="quiz">5. 확인 문제</h2>
+<details>
+  <summary><code>net_begin(2)</code> 직후, 네트워크에 메시지가 있나요?</summary>
+  <p>없습니다. 서버 1 기록의 <code>OUT</code>에 빈 메시지 <code>{TO: 2 ; A: nil}</code>이 생겼을 뿐입니다. 네트워크의 <code>msg</code>는 <code>periodic</code> 호출이 끝난 뒤 <code>commit</code>이 만듭니다.</p>
+</details>
+<details>
+  <summary>단계 B에서 <code>recv_end(1)</code>의 <code>1</code>은 무엇인가요?</summary>
+  <p>보낸 서버 번호입니다. <code>msg(1, 2, …)</code>의 첫 칸에서 옵니다. 서버 2는 이 번호로 응답을 누구에게 보낼지 정합니다(<code>flush_to(from)</code>).</p>
+</details>
+<details>
+  <summary>단계 C의 AppendEntries 번호가 왜 0, 1이 아니라 2, 3인가요?</summary>
+  <p>번호는 보낸 서버가 지금까지 보낸 메시지 수에서 이어집니다. 서버 1은 단계 A에서 이미 2개(0, 1)를 보냈습니다.</p>
+</details>
+
+<p>각 파일을 자세히 보려면 <a href="willemt-log.html"><code>willemt-log.c</code> 읽기</a>, <a href="host.html">host.maude 읽기</a>, <a href="net.html">net.maude 읽기</a>를 보세요.</p>
+</article>
+<nav class="pager" data-pager aria-label="이전 글과 다음 글"></nav>
+</main>
+<nav class="toc" aria-label="이 글의 목차"></nav>
+</div>
+</body>
+</html>

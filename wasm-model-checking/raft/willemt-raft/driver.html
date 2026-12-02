@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="ko" data-root="../../../" data-page="driver-maude">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>driver.maude 읽기 · Minsung’s Study Blog</title>
+<meta name="description" content="driver.maude가 export 호출을 Wasm 의미론으로 실행하고, import를 만나면 host.maude에 넘겨 결과를 다시 끼워 넣는 과정을 실제 실행 값으로 읽습니다.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="../../../assets/site.css">
+<script src="../../../assets/site.js" defer></script>
+<style>
+
+.prose .full-source .code-lesson { margin: .65rem 0; padding: .65rem .75rem; }
+.import-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin: 1rem 0; }
+.import-pair > section { min-width: 0; padding: .85rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.import-pair > section.is-maude { border-color: var(--accent); }
+.prose .import-pair h4 { margin: 0 0 .5rem; font-size: 1rem; }
+.prose .import-pair p { margin: 0; }
+.prose .import-pair pre { margin: .5rem 0 .7rem; }
+.path-fig { margin: 1rem 0 1.3rem; padding: .9rem; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); }
+.path-fig figcaption { font-weight: 700; margin-bottom: .6rem; }
+.path-row + .path-row { margin-top: .9rem; padding-top: .9rem; border-top: 1px dashed var(--line-strong); }
+.path-label { display: block; margin-bottom: .45rem; color: var(--ink-2); font-size: .93rem; font-weight: 700; }
+.path-steps { display: grid; grid-template-columns: minmax(0, 1fr) 1.4rem minmax(0, 1fr) 1.4rem minmax(0, 1fr); align-items: stretch; gap: .3rem; }
+.path-box { min-width: 0; padding: .6rem .55rem; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--sunken); font-size: .92rem; line-height: 1.45; }
+.path-box strong { display: block; margin-bottom: .15rem; }
+.path-box code { overflow-wrap: anywhere; }
+.path-box.is-wasm { background: var(--surface); border-color: var(--line-strong); }
+.path-box.is-os { background: var(--amber-soft); border-color: transparent; }
+.path-box.is-maude { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.path-arrow { place-self: center; color: var(--accent); font-size: 1.3rem; line-height: 1; }
+.path-arrow .down { display: none; }
+@media (max-width: 46rem) {
+  .import-pair { grid-template-columns: minmax(0, 1fr); }
+  .path-steps { grid-template-columns: minmax(0, 1fr); }
+  .path-arrow .right { display: none; }
+  .path-arrow .down { display: inline; }
+}
+.path-steps.four { grid-template-columns: minmax(0, 1fr) 1.4rem minmax(0, 1fr) 1.4rem minmax(0, 1fr) 1.4rem minmax(0, 1fr); }
+@media (max-width: 46rem) { .path-steps.four { grid-template-columns: minmax(0, 1fr); } }
+.state-box { font-family: var(--mono); font-size: .9rem; }
+.contract q { quotes: "“" "”"; font-style: italic; }
+.easy { display: block; margin-top: .2rem; color: var(--ink-2); font-size: .9em; }
+.sig { font-family: var(--mono); font-size: .85em; overflow-wrap: anywhere; }
+.branch-box { display: grid; gap: .3rem; }
+.branch-box span { display: block; padding: .3rem .45rem; border-radius: 6px; background: var(--surface); color: var(--ink); font-size: .88rem; }
+
+.easy { display: block; margin-top: .2rem; color: var(--ink-2); font-size: .9em; }
+.file-tag { display: inline-block; padding: .05rem .4rem; border-radius: 5px; font-size: .82rem; font-weight: 700; white-space: nowrap; }
+.file-tag.c { background: var(--sunken); color: var(--ink); border: 1px solid var(--line-strong); }
+.file-tag.host { background: var(--amber-soft); color: var(--ink); }
+.file-tag.net { background: var(--accent-soft); color: var(--accent-ink); }
+.prose .walk { margin: .8rem 0 1rem; padding: 0; list-style: none; counter-reset: f; }
+.prose .walk li { position: relative; display: block; margin: 0; padding: .55rem .6rem .55rem 2.4rem; border-left: 2px solid var(--line-strong); background: none; font-weight: 400; font-size: 1rem; }
+.prose .walk li + li { border-top: 1px dashed var(--line); }
+.prose .walk li::before { counter-increment: f; content: counter(f); position: absolute; left: .55rem; top: .6rem; width: 1.3rem; height: 1.3rem; border-radius: 50%; background: var(--surface); border: 1px solid var(--line-strong); font-size: .75rem; text-align: center; line-height: 1.25rem; }
+.prose .walk li .file-tag { margin-right: .3rem; }
+.prose .walk li code { overflow-wrap: anywhere; }
+.terms { margin: 1rem 0; }
+.ba { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .6rem; margin: .8rem 0 1rem; }
+.ba > div { min-width: 0; padding: .7rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.ba > div.after { border-color: var(--accent); }
+.ba h4 { margin: 0 0 .4rem; font-size: .95rem; }
+.ba pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 46rem) { .ba { grid-template-columns: minmax(0, 1fr); } }
+.file-tag.drv { background: var(--accent); color: #fff; }
+.file-tag.wasm { background: var(--surface); color: var(--ink-2); border: 1px dashed var(--line-strong); }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<div class="layout">
+<main class="main" id="main">
+<nav class="crumbs" data-crumbs aria-label="현재 위치"></nav>
+<header class="page-head">
+<span class="eyebrow">willemt/raft · 코드 읽기</span>
+<h1>driver.maude 읽기</h1>
+<p class="lead"><code>net.maude</code>가 "서버 1의 <code>periodic(1000)</code>을 실행해"라고 하면, 실제로 Wasm 명령어를 돌리고 import를 만나면 <code>host.maude</code>에 넘기는 곳이 <code>driver.maude</code>입니다. Wasm과 Maude가 이어지는 지점입니다.</p>
+<div class="meta"><span class="badge badge-wip">작성 중</span></div>
+</header>
+<article class="prose">
+
+<h2 id="terms">먼저 알아 둘 말 5개</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">말</th><th scope="col">뜻</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">Wasm 의미론 (<code>semantics/</code>)</th><td>Wasm 명세를 Spec2Maude로 번역한 Maude rule들. Wasm 명령어 하나하나를 실행합니다.<span class="easy"><code>driver.maude</code>는 이걸 직접 쓰지 않고 불러다(load) 씁니다</span></td></tr>
+    <tr><th scope="row">인스턴스 <code>ready(…)</code></th><td>실행 준비가 끝난 서버 프로그램 하나: 서버 기록, store(메모리 포함), 모듈 정보, 지금까지 부른 import 목록</td></tr>
+    <tr><th scope="row">서버 기록 (host record)</th><td><code>host.maude</code>가 관리하는 칸들: <code>OUT</code>, <code>TERM</code>, <code>VOTE</code>, <code>SENTC</code>, <code>CLOCK</code> …<span class="easy">Wasm 메모리 바깥에 있는, Maude 쪽 기록</span></td></tr>
+    <tr><th scope="row"><code>running(…)</code></th><td>export 호출을 실행하고 있는 중인 상태</td></tr>
+    <tr><th scope="row">effect</th><td>import 하나를 처리한 결과. <code>hostReturn</code>(정상 반환), <code>hostStop</code>(프로그램 멈춤), <code>hostUnsupported</code>(모델 없음) 중 하나</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="why">1. 어디에 있는 파일인가</h2>
+<figure class="path-fig" aria-labelledby="where-title">
+  <figcaption id="where-title">세 Maude 파일이 쌓인 순서</figcaption>
+  <div class="path-row">
+    <div class="path-steps four">
+      <div class="path-box is-maude"><strong><code>net.maude</code></strong>무엇을 실행할지 고름<br><code>run(서버, "periodic", 1000)</code></div>
+      <div class="path-arrow" aria-hidden="true"><span class="right">→</span><span class="down">↓</span></div>
+      <div class="path-box is-wasm"><strong><code>driver.maude</code></strong>export 호출을 시작하고, 끝까지 돌리고, import를 가로챔</div>
+      <div class="path-arrow" aria-hidden="true"><span class="right">→</span><span class="down">↓</span></div>
+      <div class="path-box is-wasm"><strong><code>semantics/</code></strong>Wasm 명령어 하나씩 실행<br>(<code>i32.add</code>, <code>call</code>, <code>load</code> …)</div>
+      <div class="path-arrow" aria-hidden="true"><span class="right">→</span><span class="down">↓</span></div>
+      <div class="path-box is-maude"><strong><code>host.maude</code></strong>import 하나의 결과를 계산<br><code>hostCall(…)</code></div>
+    </div>
+  </div>
+</figure>
+<p>파일 사이의 <code>load</code>는 반대 방향입니다: <code>net.maude</code> → <code>host.maude</code> → <code>driver.maude</code> → <code>semantics/backend/main.maude</code>. <code>driver.maude</code>는 <code>hostCall</code>이라는 이름(<a href="#d21">21줄</a>)만 정하고, 그 내용은 <code>host.maude</code>가 채웁니다.</p>
+<div class="callout key">
+  <span class="callout-title">핵심</span>
+  <p>Wasm 명령어는 Maude가 그대로 실행합니다. 그러다 <strong>import 호출</strong>을 만나면 그 한 곳만 <code>[host-call]</code> rule이 가로채서 <code>host.maude</code>에 묻고, 받은 결과를 호출이 있던 자리에 다시 넣습니다.</p>
+</div>
+
+<h2 id="states">2. 실행 상태의 모양</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">상태</th><th scope="col">뜻</th><th scope="col">줄</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><code>booting(기록, …)</code></th><td>모듈을 인스턴스로 만드는 중 (서버 시작)</td><td><a href="#d67">67</a></td></tr>
+    <tr><th scope="row"><code>initialized(인스턴스)</code></th><td>인스턴스 만들기 끝</td><td><a href="#d73">73</a></td></tr>
+    <tr><th scope="row"><code>call(인스턴스, 이름, 인자)</code></th><td>"이 export를 이 인자로 불러라"</td><td><a href="#d74">74</a></td></tr>
+    <tr><th scope="row"><code>running(기록, 실행 상태, …, 부른 import)</code></th><td>Wasm 명령어를 실행하는 중</td><td><a href="#d68">68</a></td></tr>
+    <tr><th scope="row"><code>done(인스턴스, 반환값)</code></th><td>export가 정상으로 끝남</td><td><a href="#d70">70</a></td></tr>
+    <tr><th scope="row"><code>stopped(기록, 이유, …)</code></th><td>프로그램이 멈춤 (Wasm trap, 또는 <code>shutdown</code> import)</td><td><a href="#d71">71</a></td></tr>
+    <tr><th scope="row"><code>unsupported(이유, …)</code></th><td>모델이 없는 import를 만남</td><td><a href="#d72">72</a></td></tr>
+  </tbody>
+</table>
+</div>
+<p><code>net.maude</code>의 <code>commit</code>은 이 중 마지막 셋(<code>done</code>, <code>stopped</code>, <code>unsupported</code>)만 받습니다. 그 사이의 <code>running</code>은 <code>atomic</code>이 끝까지 돌려서 밖에서는 보이지 않습니다.</p>
+
+<h2 id="rules">3. rule과 식 표</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">이름</th><th scope="col">전 → 후</th><th scope="col">줄</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><code>[call]</code></th><td><code>call(ready(…), "periodic", 1000)</code> → <code>running(…)</code><span class="easy">export 이름으로 함수 주소를 찾아 Wasm의 <code>invoke</code>를 시작</span></td><td><a href="#d131">131–132</a></td></tr>
+    <tr><th scope="row">Wasm rule들</th><td><code>running(…)</code> → <code>running(…)</code><span class="easy">명령어 하나씩. 이 파일이 아니라 <code>semantics/</code>에 있음</span></td><td>—</td></tr>
+    <tr><th scope="row"><code>[host-call]</code></th><td><code>running(…)</code> → <code>dispatch(hostCall(이름, 인자, 기록, 메모리), …)</code><span class="easy">다음 명령어가 import 호출이고 인자가 다 준비됐을 때만</span></td><td><a href="#d109">109–112</a></td></tr>
+    <tr><th scope="row"><code>dispatch</code> + <code>hostReturn</code></th><td>→ <code>running(새 기록, 결과를 끼운 실행 상태, …)</code><span class="easy">새 서버 기록, 새 메모리, 반환값을 반영하고 계속 실행</span></td><td><a href="#d113">113–114</a></td></tr>
+    <tr><th scope="row"><code>dispatch</code> + <code>hostStop</code></th><td>→ <code>stopped(그때까지의 기록, 이유, …)</code></td><td><a href="#d115">115</a></td></tr>
+    <tr><th scope="row"><code>dispatch</code> + <code>hostUnsupported</code></th><td>→ <code>unsupported(이유, …)</code></td><td><a href="#d116">116</a></td></tr>
+    <tr><th scope="row"><code>[return]</code></th><td>명령어가 다 끝나고 값만 남음 → <code>done(ready(…), 반환값)</code></td><td><a href="#d133">133</a></td></tr>
+    <tr><th scope="row"><code>[trap]</code></th><td>Wasm trap → <code>stopped(기록, "Wasm trap", …)</code></td><td><a href="#d134">134</a></td></tr>
+    <tr><th scope="row"><code>[instantiate]</code>, <code>[instantiated]</code></th><td><code>booting</code> → <code>running</code> → <code>initialized</code><span class="easy">서버 시작 때 한 번</span></td><td><a href="#d128">128–130</a></td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="example">4. 실제 예: 서버 1의 <code>periodic(1000)</code> 한 번</h2>
+<p><a href="net-begin.html#a">예제 따라가기</a>의 단계 A를 <code>driver.maude</code> 안에서 본 것입니다. 아래 import 목록과 인자는 실제 실행에서 찍은 값입니다.</p>
+<details>
+  <summary>어떻게 찍었나</summary>
+  <p><code>driver.maude</code> 112줄의 <code>[print "import " D-NAME]</code>는 import를 부를 때마다 이름을 로그에 씁니다(<code>logs/ex-c-reply.log</code>). 인자까지 보려고, 이 줄만 <code>[print "import " D-NAME " " D-V]</code>로 바꾼 임시 복사본으로 같은 명령을 한 번 더 돌렸습니다. 원본 파일은 바꾸지 않았습니다.</p>
+</details>
+
+<ol class="walk">
+  <li><span class="file-tag net">net.maude</span> <code>[tick]</code> → <code>run</code>이 서버 기록의 <code>OUT</code>을 비우고 <code>atomic(call(서버 1, "periodic", 1000))</code>을 만듭니다.</li>
+  <li><span class="file-tag drv">driver.maude</span> <code>[call]</code>: <code>periodic</code>의 함수 주소를 찾아 <code>running(…)</code>으로 바꿉니다.</li>
+  <li><span class="file-tag wasm">semantics/</span> Wasm 명령어가 실행됩니다. <code>periodic</code> → <code>raft_periodic</code> → … Raft 라이브러리 코드 전체가 여기서 돕니다.</li>
+  <li><span class="file-tag drv">driver.maude</span> 다음 명령어가 import 호출이면 <code>[host-call]</code>이 끼어듭니다. 이 호출 한 번에 import 9개를 차례로 만났습니다(아래 표).</li>
+  <li><span class="file-tag drv">driver.maude</span> 마지막 명령어까지 끝나면 <code>[return]</code> → <code>done(ready(…), 반환값)</code>.</li>
+  <li><span class="file-tag net">net.maude</span> <code>commit</code>이 <code>done</code>을 받아 <code>OUT</code>을 <code>msg</code>로 옮깁니다.</li>
+</ol>
+
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">#</th><th scope="col">만난 import (실제 인자)</th><th scope="col"><code>host.maude</code>가 돌려준 effect</th><th scope="col">C 코드에서는</th></tr></thead>
+  <tbody>
+    <tr><td>1</td><td><code>persist_term(1, 4294967295)</code></td><td><code>hostReturn</code>: <code>TERM = 1</code>, <code>VOTE = 4294967295</code>, 반환값 <code>0</code><span class="easy">4294967295는 i32로 -1, "아직 아무에게도 투표 안 함"</span></td><td><a href="willemt-log.html#c111"><code>cb_persist_term</code></a></td></tr>
+    <tr><td>2</td><td><code>persist_vote(1)</code></td><td><code>hostReturn</code>: <code>VOTE = 1</code>, 반환값 <code>0</code><span class="easy">자기 자신에게 투표</span></td><td><a href="willemt-log.html#c110"><code>cb_persist_vote</code></a></td></tr>
+    <tr><td>3</td><td><code>net_begin(2)</code></td><td><code>hostReturn</code>: <code>OUT</code> += <code>{TO: 2 ; A: nil}</code>, 반환값 없음</td><td rowspan="2"><a href="willemt-log.html#c39"><code>flush_to(2)</code></a></td></tr>
+    <tr><td>4</td><td><code>net_words(5, 1, 1, 1, 0, 0, 0, 0, 0)</code></td><td><code>hostReturn</code>: 마지막 메시지에 <code>1 1 1 0 0</code> 붙임</td></tr>
+    <tr><td>5</td><td><code>net_begin(3)</code></td><td><code>hostReturn</code>: <code>OUT</code> += <code>{TO: 3 ; A: nil}</code></td><td rowspan="2"><code>flush_to(3)</code></td></tr>
+    <tr><td>6</td><td><code>net_words(5, 1, 1, 1, 0, 0, 0, 0, 0)</code></td><td><code>hostReturn</code>: <code>1 1 1 0 0</code> 붙임</td></tr>
+    <tr><td>7–9</td><td><code>obs(1, 0)</code>, <code>obs(2, 0)</code>, <code>obs(3, 0)</code></td><td><code>hostReturn</code>: <code>O1</code>, <code>O2</code>, <code>O3</code> = 0</td><td><a href="willemt-log.html#c56"><code>report</code></a></td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3 id="one-call">import 하나를 확대하면: <code>persist_vote(1)</code></h3>
+<p>Wasm 쪽에서 보면 import 호출도 그냥 함수 호출 명령어입니다. 그 순간의 실행 상태를 줄여 쓰면 이렇습니다.</p>
+<div class="ba">
+  <div><h4><code>[host-call]</code> 전</h4><pre><code>running(기록{VOTE: 4294967295, …},
+  … 1  CALL(persist_vote)  다음 명령어들 …)</code></pre><p class="easy">스택 위에 인자 <code>1</code>이 있고, 다음 명령어가 import 호출. <code>CALL(persist_vote)</code>는 줄여 쓴 것이고, 실제 항은 <code>REF.FUNC-ADDR(주소) CALL-REF(…)</code>입니다(<a href="#d100">100줄</a>).</p></div>
+  <div class="after"><h4><code>dispatch</code> 후</h4><pre><code>running(기록{VOTE: 1, …},
+  … 0  다음 명령어들 …)</code></pre><p class="easy">호출 자리에 반환값 <code>0</code>이 들어가고, 기록이 바뀜. Wasm은 함수가 <code>0</code>을 돌려준 것으로 보고 계속 실행</p></div>
+</div>
+<ol class="walk">
+  <li><span class="file-tag drv">driver.maude</span> <code>peek</code>(<a href="#d97">97–106줄</a>)가 다음 명령어를 봅니다. 부르는 함수의 코드가 <code>-HOSTFUNC("persist_vote")</code>(=import)이고 인자 개수가 맞으면 <code>hostFocus</code>를 돌려줍니다.</li>
+  <li><span class="file-tag drv">driver.maude</span> <code>[host-call]</code>이 <code>hostCall("persist_vote", 1, 기록, 메모리)</code>를 만듭니다. 부른 import 목록에 <code>"persist_vote"</code>를 더합니다.</li>
+  <li><span class="file-tag host">host.maude</span> <a href="host.html#m42">42줄</a>의 식이 이것을 <code>hostReturn(VOTE를 1로 바꾼 기록, 메모리 그대로, 0)</code>으로 계산합니다.</li>
+  <li><span class="file-tag drv">driver.maude</span> <code>dispatch</code>(<a href="#d113">113–114줄</a>)가 새 기록을 넣고, 메모리를 store에 다시 쓰고, 반환값 <code>0</code>을 호출 자리에 끼워 <code>running</code>으로 돌아갑니다.</li>
+</ol>
+<details>
+  <summary><code>peel</code>, <code>plug</code>, <code>Rels</code>는 무엇인가요? (57–94줄)</summary>
+  <p>Wasm 의미론의 실행 상태 안에서 "지금 실행할 명령어"는 바깥 문맥(블록, 함수 프레임 등)에 둘러싸여 있습니다. <code>peel</code>은 그 바깥 껍질을 벗겨 안쪽 명령어를 보고, 벗긴 껍질을 <code>Rels</code>에 기억합니다. 결과를 넣은 뒤 <code>plug</code>/<code>plugRels</code>가 그 껍질을 순서대로 다시 씌웁니다. 즉 "호출이 있던 자리"를 찾고 되돌리는 도구입니다.</p>
+</details>
+
+<h2 id="stop">5. 멈추는 경우</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">무슨 일</th><th scope="col">결과</th><th scope="col">보낸 메시지는?</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><code>shutdown</code> import<br>(Raft가 <code>RAFT_ERR_SHUTDOWN</code>)</th><td><code>hostStop("RAFT_ERR_SHUTDOWN")</code> → <code>stopped(기록, …)</code></td><td>남음. <code>stopped</code>가 그 순간의 기록(<code>OUT</code> 포함)을 들고 있어서 <code>commit</code>이 <code>msg</code>로 옮깁니다.</td></tr>
+    <tr><th scope="row">Wasm trap<br>(예: <code>__builtin_trap()</code>)</th><td><code>[trap]</code> → <code>stopped(기록, "Wasm trap", …)</code></td><td>남음 (같은 이유)</td></tr>
+    <tr><th scope="row">모델 없는 import</th><td><code>hostUnsupported</code> → <code>unsupported(…)</code></td><td>버림. 결과를 믿을 수 없는 실행이라 <code>trapped(I, "unsupported …")</code>로만 남깁니다.</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="easy">ckBTC용 원본(<code>ckbtc/ic0-driver.maude</code>)과 다른 점이 이것입니다. IC canister는 trap이 나면 그 호출 전체가 취소되지만, 운영체제 프로세스는 이미 보낸 메시지를 취소할 수 없습니다(<a href="#d5">5–8줄</a>).</p>
+
+<h2 id="grow">6. 환경 가정: <code>memory.grow</code>는 성공</h2>
+<p>Wasm 명세에서 <code>memory.grow</code>는 한도 안이어도 실패(-1)할 수 있습니다(비결정). 이 파일의 <code>EXEC-MODULE</code>(<a href="#d137">137–171줄</a>)은 실행용 모듈에서 그 실패 rule만 뺍니다. <code>malloc</code>이 메모리를 늘릴 때마다 실패 갈래가 생기는 것을 막기 위한 가정입니다. 의미론 파일 자체는 바꾸지 않습니다.</p>
+<p class="easy"><code>net.maude</code>의 <code>willemtModule</code>이 바로 <code>exec(…)</code>를 거친 모듈이고, <code>atomic</code>은 이 모듈로 <code>metaRewrite</code>합니다.</p>
+
+<h2 id="source">전체 원본 코드</h2>
+<p><code>modelchecking/raft/willemt/driver.maude</code> 전체(171줄)입니다. 해당 줄을 보고 싶을 때 구간을 펼칠 수 있습니다.</p>
+<details class="full-source">
+  <summary><code>driver.maude</code> 원본 펼치기</summary>
+  <details class="code-lesson"><summary>1–8줄 · 파일 설명</summary>
+<pre><code><span class="line"><span class="num" aria-hidden="true">1</span><span class="source" id="d1">--- How one Wasm instance (one willemt/raft server process) runs an export and calls its imports.</span></span><span class="line"><span class="num" aria-hidden="true">2</span><span class="source" id="d2">---</span></span><span class="line"><span class="num" aria-hidden="true">3</span><span class="source" id="d3">--- A call runs the Wasm semantics (semantics/, Spec2Maude 1176f10) until the instruction stream</span></span><span class="line"><span class="num" aria-hidden="true">4</span><span class="source" id="d4">--- reaches a call of an imported function. hostCall (host.maude) gives that import's effect, and</span></span><span class="line"><span class="num" aria-hidden="true">5</span><span class="source" id="d5">--- its results are put back where the call was. Taken from ckbtc/ic0-driver.maude without the</span></span><span class="line"><span class="num" aria-hidden="true">6</span><span class="source" id="d6">--- IC parts, with one difference: when the process stops (an import stops it, or a Wasm trap),</span></span><span class="line"><span class="num" aria-hidden="true">7</span><span class="source" id="d7">--- the host record at that moment is kept, so messages already sent are not undone. (An IC</span></span><span class="line"><span class="num" aria-hidden="true">8</span><span class="source" id="d8">--- canister's trap undoes its call; a process cannot unsend a message.)</span></span></code></pre>
+  </details>
+  <details class="code-lesson"><summary>10–47줄 · effect와 기록 도우미</summary>
+<pre><code><span class="line"><span class="num" aria-hidden="true">10</span><span class="source" id="d10">load semantics/backend/main.maude</span></span><span class="line"><span class="num" aria-hidden="true">11</span><span class="source" id="d11"></span></span><span class="line"><span class="num" aria-hidden="true">12</span><span class="source" id="d12">mod WASM-HOST is</span></span><span class="line"><span class="num" aria-hidden="true">13</span><span class="source" id="d13">  protecting WASM-BUILTINS .</span></span><span class="line"><span class="num" aria-hidden="true">14</span><span class="source" id="d14">  sorts Effect Rels Focus Peek Stack Calls Instance Exec .</span></span><span class="line"><span class="num" aria-hidden="true">15</span><span class="source" id="d15"></span></span><span class="line"><span class="num" aria-hidden="true">16</span><span class="source" id="d16">  --- the effect of one import call: return (new host record, new memory, results), stop the</span></span><span class="line"><span class="num" aria-hidden="true">17</span><span class="source" id="d17">  --- process (reason), or no model for this call (reason)</span></span><span class="line"><span class="num" aria-hidden="true">18</span><span class="source" id="d18">  op hostReturn : Record SpectecTerminal ValList -&gt; Effect [ctor] .</span></span><span class="line"><span class="num" aria-hidden="true">19</span><span class="source" id="d19">  op hostStop : String -&gt; Effect [ctor] .</span></span><span class="line"><span class="num" aria-hidden="true">20</span><span class="source" id="d20">  op hostUnsupported : String -&gt; Effect [ctor] .</span></span><span class="line"><span class="num" aria-hidden="true">21</span><span class="source" id="d21">  op hostCall : String ValList Record SpectecTerminal -&gt; Effect .   --- import, arguments, host, memory</span></span><span class="line"><span class="num" aria-hidden="true">22</span><span class="source" id="d22"></span></span><span class="line"><span class="num" aria-hidden="true">23</span><span class="source" id="d23">  --- fields of a record</span></span><span class="line"><span class="num" aria-hidden="true">24</span><span class="source" id="d24">  op rGet : SpectecTerminal Qid -&gt; SpectecTerminals .</span></span><span class="line"><span class="num" aria-hidden="true">25</span><span class="source" id="d25">  op rPut : SpectecTerminal Qid SpectecTerminals -&gt; Record .</span></span><span class="line"><span class="num" aria-hidden="true">26</span><span class="source" id="d26">  op rNum : Record Qid -&gt; Nat .</span></span><span class="line"><span class="num" aria-hidden="true">27</span><span class="source" id="d27">  op rStr : Record Qid -&gt; String .</span></span><span class="line"><span class="num" aria-hidden="true">28</span><span class="source" id="d28">  vars D-FS D-GS : RecordFields . var D-Q : Qid . vars D-TS D-US : SpectecTerminals .</span></span><span class="line"><span class="num" aria-hidden="true">29</span><span class="source" id="d29">  vars D-N D-A : Nat . var D-B : String .</span></span><span class="line"><span class="num" aria-hidden="true">30</span><span class="source" id="d30">  eq rGet({D-FS ; field(D-Q, D-TS) ; D-GS}, D-Q) = D-TS .</span></span><span class="line"><span class="num" aria-hidden="true">31</span><span class="source" id="d31">  eq rPut({D-FS ; field(D-Q, D-TS) ; D-GS}, D-Q, D-US) = {D-FS ; field(D-Q, D-US) ; D-GS} .</span></span><span class="line"><span class="num" aria-hidden="true">32</span><span class="source" id="d32">  eq rNum(D-R:Record, D-Q) = $num(rGet(D-R:Record, D-Q)) .</span></span><span class="line"><span class="num" aria-hidden="true">33</span><span class="source" id="d33">  eq rStr(D-R:Record, D-Q) = $str(rGet(D-R:Record, D-Q)) .</span></span><span class="line"><span class="num" aria-hidden="true">34</span><span class="source" id="d34">  op $num : SpectecTerminals -&gt; Nat .</span></span><span class="line"><span class="num" aria-hidden="true">35</span><span class="source" id="d35">  eq $num(# D-N) = D-N .</span></span><span class="line"><span class="num" aria-hidden="true">36</span><span class="source" id="d36">  op $str : SpectecTerminals -&gt; String .</span></span><span class="line"><span class="num" aria-hidden="true">37</span><span class="source" id="d37">  eq $str(# D-B) = D-B .</span></span><span class="line"><span class="num" aria-hidden="true">38</span><span class="source" id="d38">  --- bytes &lt;-&gt; text, and a number as little-endian bytes</span></span><span class="line"><span class="num" aria-hidden="true">39</span><span class="source" id="d39">  op bytesText : SpectecTerminals -&gt; String .</span></span><span class="line"><span class="num" aria-hidden="true">40</span><span class="source" id="d40">  eq bytesText(nil) = "" .</span></span><span class="line"><span class="num" aria-hidden="true">41</span><span class="source" id="d41">  eq bytesText((# D-N) D-TS) = char(D-N) + bytesText(D-TS) .</span></span><span class="line"><span class="num" aria-hidden="true">42</span><span class="source" id="d42">  op textBytes : String -&gt; SpectecTerminals .</span></span><span class="line"><span class="num" aria-hidden="true">43</span><span class="source" id="d43">  eq textBytes("") = nil .</span></span><span class="line"><span class="num" aria-hidden="true">44</span><span class="source" id="d44">  ceq textBytes(D-B) = (# ascii(substr(D-B, 0, 1))) textBytes(substr(D-B, 1, length(D-B))) if D-B =/= "" .</span></span><span class="line"><span class="num" aria-hidden="true">45</span><span class="source" id="d45">  op leBytes : Nat Nat -&gt; SpectecTerminals .   --- value, number of bytes</span></span><span class="line"><span class="num" aria-hidden="true">46</span><span class="source" id="d46">  eq leBytes(D-N, 0) = nil .</span></span><span class="line"><span class="num" aria-hidden="true">47</span><span class="source" id="d47">  eq leBytes(D-N, s D-A) = (# (D-N rem 256)) leBytes(D-N quo 256, D-A) .</span></span></code></pre>
+  </details>
+  <details class="code-lesson"><summary>49–55줄 · 메모리 읽고 쓰기</summary>
+<pre><code><span class="line"><span class="num" aria-hidden="true">49</span><span class="source" id="d49">  --- memory 0 of the running function's module</span></span><span class="line"><span class="num" aria-hidden="true">50</span><span class="source" id="d50">  vars D-S D-F D-FI D-MI : Record . var D-M : SpectecTerminal .</span></span><span class="line"><span class="num" aria-hidden="true">51</span><span class="source" id="d51">  op memoryOf : Record Record -&gt; SpectecTerminal .</span></span><span class="line"><span class="num" aria-hidden="true">52</span><span class="source" id="d52">  eq memoryOf(D-S, D-F) = rGet(spectec-mem((D-S ; D-F), 0), 'BYTES) .</span></span><span class="line"><span class="num" aria-hidden="true">53</span><span class="source" id="d53">  op setMemory : Record Record SpectecTerminal -&gt; Record .</span></span><span class="line"><span class="num" aria-hidden="true">54</span><span class="source" id="d54">  ceq setMemory(D-S, D-F, D-M) = rPut(D-S, 'MEMS, map-write(rGet(D-S, 'MEMS), D-A, rPut(D-MI2:Record, 'BYTES, D-M)))</span></span><span class="line"><span class="num" aria-hidden="true">55</span><span class="source" id="d55">    if D-MI := rGet(D-F, 'MODULE) /\ (# D-A) D-TS := rGet(D-MI, 'MEMS) /\ D-MI2:Record := map-read(rGet(D-S, 'MEMS), D-A) .</span></span></code></pre>
+  </details>
+  <details class="code-lesson"><summary>57–94줄 · 실행 상태 · 자리 찾기(peel/plug)</summary>
+<pre><code><span class="line"><span class="num" aria-hidden="true">57</span><span class="source" id="d57">  op noRels : -&gt; Rels [ctor] .</span></span><span class="line"><span class="num" aria-hidden="true">58</span><span class="source" id="d58">  op rel : Hole Rels -&gt; Rels [ctor] .</span></span><span class="line"><span class="num" aria-hidden="true">59</span><span class="source" id="d59">  op focused : SpectecTerminal Rels -&gt; Focus [ctor] .</span></span><span class="line"><span class="num" aria-hidden="true">60</span><span class="source" id="d60">  op noFocus : -&gt; Peek [ctor] .</span></span><span class="line"><span class="num" aria-hidden="true">61</span><span class="source" id="d61">  op hostFocus : String Record Record ValList Rels Holes -&gt; Peek [ctor] .</span></span><span class="line"><span class="num" aria-hidden="true">62</span><span class="source" id="d62">  op initializing : -&gt; Stack [ctor] .</span></span><span class="line"><span class="num" aria-hidden="true">63</span><span class="source" id="d63">  op calling : Record -&gt; Stack [ctor] .</span></span><span class="line"><span class="num" aria-hidden="true">64</span><span class="source" id="d64">  op noCalls : -&gt; Calls [ctor] .</span></span><span class="line"><span class="num" aria-hidden="true">65</span><span class="source" id="d65">  op called : String Calls -&gt; Calls [ctor] .   --- imports called so far, last first</span></span><span class="line"><span class="num" aria-hidden="true">66</span><span class="source" id="d66">  op ready : Record Record Record Calls -&gt; Instance [ctor frozen] .   --- host, store, module, calls</span></span><span class="line"><span class="num" aria-hidden="true">67</span><span class="source" id="d67">  op booting : Record instantiate-Config -&gt; Exec [ctor frozen (1)] .</span></span><span class="line"><span class="num" aria-hidden="true">68</span><span class="source" id="d68">  op running : Record KState Stack Calls -&gt; Exec [ctor frozen (1 3 4)] .</span></span><span class="line"><span class="num" aria-hidden="true">69</span><span class="source" id="d69">  op dispatch : Effect Record Record Record Rels Holes Stack Calls -&gt; Exec .</span></span><span class="line"><span class="num" aria-hidden="true">70</span><span class="source" id="d70">  op done : Instance ValList -&gt; Exec [ctor frozen] .</span></span><span class="line"><span class="num" aria-hidden="true">71</span><span class="source" id="d71">  op stopped : Record String Calls -&gt; Exec [ctor] .   --- host when the process stopped, reason</span></span><span class="line"><span class="num" aria-hidden="true">72</span><span class="source" id="d72">  op unsupported : String Calls -&gt; Exec [ctor] .</span></span><span class="line"><span class="num" aria-hidden="true">73</span><span class="source" id="d73">  op initialized : Instance -&gt; Exec [ctor frozen] .</span></span><span class="line"><span class="num" aria-hidden="true">74</span><span class="source" id="d74">  op call : Instance String ValList -&gt; Exec [ctor] .</span></span><span class="line"><span class="num" aria-hidden="true">75</span><span class="source" id="d75"></span></span><span class="line"><span class="num" aria-hidden="true">76</span><span class="source" id="d76">  var D-C : SpectecTerminal . vars D-V : ValList . vars D-IS D-POST : InstrList . var D-PRE : ValList .</span></span><span class="line"><span class="num" aria-hidden="true">77</span><span class="source" id="d77">  vars D-E D-NAME : String . vars D-H D-H2 : Record . var D-K : Holes . vars D-RH : Rels .</span></span><span class="line"><span class="num" aria-hidden="true">78</span><span class="source" id="d78">  var D-HOLE : Hole . var D-RQ : Step-Request . var D-ST : Stack . var D-CS : Calls . var D-RET : SpectecTerminals .</span></span><span class="line"><span class="num" aria-hidden="true">79</span><span class="source" id="d79"></span></span><span class="line"><span class="num" aria-hidden="true">80</span><span class="source" id="d80">  --- the focus of a step request, with the relation-continuation holes around it (kept apart from</span></span><span class="line"><span class="num" aria-hidden="true">81</span><span class="source" id="d81">  --- the embedding holes D-K)</span></span><span class="line"><span class="num" aria-hidden="true">82</span><span class="source" id="d82">  op peel : Step-Request -&gt; Focus .</span></span><span class="line"><span class="num" aria-hidden="true">83</span><span class="source" id="d83">  op addRel : Focus Hole -&gt; Focus .</span></span><span class="line"><span class="num" aria-hidden="true">84</span><span class="source" id="d84">  op appendRel : Rels Hole -&gt; Rels .</span></span><span class="line"><span class="num" aria-hidden="true">85</span><span class="source" id="d85">  eq peel(Step(D-C)) = focused(D-C, noRels) .</span></span><span class="line"><span class="num" aria-hidden="true">86</span><span class="source" id="d86">  eq peel(D-RQ ~&gt; D-HOLE) = addRel(peel(D-RQ), D-HOLE) .</span></span><span class="line"><span class="num" aria-hidden="true">87</span><span class="source" id="d87">  eq addRel(focused(D-C, D-RH), D-HOLE) = focused(D-C, appendRel(D-RH, D-HOLE)) .</span></span><span class="line"><span class="num" aria-hidden="true">88</span><span class="source" id="d88">  eq appendRel(noRels, D-HOLE) = rel(D-HOLE, noRels) .</span></span><span class="line"><span class="num" aria-hidden="true">89</span><span class="source" id="d89">  eq appendRel(rel(D-HOLE, D-RH), D-HOLE2:Hole) = rel(D-HOLE, appendRel(D-RH, D-HOLE2:Hole)) .</span></span><span class="line"><span class="num" aria-hidden="true">90</span><span class="source" id="d90">  op plug : SpectecTerminal Hole -&gt; SpectecTerminal .</span></span><span class="line"><span class="num" aria-hidden="true">91</span><span class="source" id="d91">  eq plug((D-S ; D-F) ; D-IS, hole(D-PRE, D-POST)) = (D-S ; D-F) ; (D-PRE D-IS D-POST) .</span></span><span class="line"><span class="num" aria-hidden="true">92</span><span class="source" id="d92">  op plugRels : SpectecTerminal Rels -&gt; SpectecTerminal .</span></span><span class="line"><span class="num" aria-hidden="true">93</span><span class="source" id="d93">  eq plugRels(D-C, noRels) = D-C .</span></span><span class="line"><span class="num" aria-hidden="true">94</span><span class="source" id="d94">  eq plugRels(D-C, rel(D-HOLE, D-RH)) = plugRels(plug(D-C, D-HOLE), D-RH) .</span></span></code></pre>
+  </details>
+  <details class="code-lesson"><summary>96–116줄 · import 가로채기 ([host-call], dispatch)</summary>
+<pre><code><span class="line"><span class="num" aria-hidden="true">96</span><span class="source" id="d96">  --- is the next instruction a call of an imported (host) function with its arguments ready?</span></span><span class="line"><span class="num" aria-hidden="true">97</span><span class="source" id="d97">  op peek : KState -&gt; Peek .</span></span><span class="line"><span class="num" aria-hidden="true">98</span><span class="source" id="d98">  op findHost : Focus Holes -&gt; Peek .</span></span><span class="line"><span class="num" aria-hidden="true">99</span><span class="source" id="d99">  eq peek(kstate(D-RQ, D-K)) = findHost(peel(D-RQ), D-K) .</span></span><span class="line"><span class="num" aria-hidden="true">100</span><span class="source" id="d100">  ceq findHost(focused((D-S ; D-F) ; (D-V REF.FUNC-ADDR(D-A) CALL-REF(D-C)), D-RH), D-K)</span></span><span class="line"><span class="num" aria-hidden="true">101</span><span class="source" id="d101">      = hostFocus(D-NAME, D-S, D-F, D-V, D-RH, D-K)</span></span><span class="line"><span class="num" aria-hidden="true">102</span><span class="source" id="d102">    if D-FI := map-read(rGet(D-S, 'FUNCS), D-A)</span></span><span class="line"><span class="num" aria-hidden="true">103</span><span class="source" id="d103">      /\ -HOSTFUNC(# D-NAME) := rGet(D-FI, 'CODE)</span></span><span class="line"><span class="num" aria-hidden="true">104</span><span class="source" id="d104">      /\ FUNC D-TS -&gt; D-RET := Expand(rGet(D-FI, 'TYPE))</span></span><span class="line"><span class="num" aria-hidden="true">105</span><span class="source" id="d105">      /\ size(D-V) == size(D-TS) .</span></span><span class="line"><span class="num" aria-hidden="true">106</span><span class="source" id="d106">  eq findHost(D-FOCUS:Focus, D-K) = noFocus [owise] .</span></span><span class="line"><span class="num" aria-hidden="true">107</span><span class="source" id="d107"></span></span><span class="line"><span class="num" aria-hidden="true">108</span><span class="source" id="d108">  --- the Wasm rules run inside running; only this rule handles a call of an import</span></span><span class="line"><span class="num" aria-hidden="true">109</span><span class="source" id="d109">  crl [host-call] : running(D-H, D-KS:KState, D-ST, D-CS)</span></span><span class="line"><span class="num" aria-hidden="true">110</span><span class="source" id="d110">      =&gt; dispatch(hostCall(D-NAME, D-V, D-H, memoryOf(D-S, D-F)), D-H, D-S, D-F, D-RH, D-K, D-ST, called(D-NAME, D-CS))</span></span><span class="line"><span class="num" aria-hidden="true">111</span><span class="source" id="d111">    if hostFocus(D-NAME, D-S, D-F, D-V, D-RH, D-K) := peek(D-KS:KState)</span></span><span class="line"><span class="num" aria-hidden="true">112</span><span class="source" id="d112">    [print "import " D-NAME] .</span></span><span class="line"><span class="num" aria-hidden="true">113</span><span class="source" id="d113">  eq dispatch(hostReturn(D-H2, D-M, D-V), D-H, D-S, D-F, D-RH, D-K, D-ST, D-CS)</span></span><span class="line"><span class="num" aria-hidden="true">114</span><span class="source" id="d114">    = running(D-H2, kstate(plugRels((asRecord(setMemory(D-S, D-F, D-M)) ; D-F) ; D-V, D-RH), D-K), D-ST, D-CS) .</span></span><span class="line"><span class="num" aria-hidden="true">115</span><span class="source" id="d115">  eq dispatch(hostStop(D-E), D-H, D-S, D-F, D-RH, D-K, D-ST, D-CS) = stopped(D-H, D-E, D-CS) .</span></span><span class="line"><span class="num" aria-hidden="true">116</span><span class="source" id="d116">  eq dispatch(hostUnsupported(D-E), D-H, D-S, D-F, D-RH, D-K, D-ST, D-CS) = unsupported(D-E, D-CS) .</span></span></code></pre>
+  </details>
+  <details class="code-lesson"><summary>118–135줄 · export 호출 · 반환 · trap</summary>
+<pre><code><span class="line"><span class="num" aria-hidden="true">118</span><span class="source" id="d118">  op asRecord : SpectecTerminals -&gt; Record .</span></span><span class="line"><span class="num" aria-hidden="true">119</span><span class="source" id="d119">  eq asRecord(D-S) = D-S .</span></span><span class="line"><span class="num" aria-hidden="true">120</span><span class="source" id="d120">  op exportOf : Record String -&gt; Nat .</span></span><span class="line"><span class="num" aria-hidden="true">121</span><span class="source" id="d121">  op findExport : SpectecTerminals String -&gt; Nat .</span></span><span class="line"><span class="num" aria-hidden="true">122</span><span class="source" id="d122">  eq exportOf(D-MI, D-NAME) = findExport(rGet(D-MI, 'EXPORTS), D-NAME) .</span></span><span class="line"><span class="num" aria-hidden="true">123</span><span class="source" id="d123">  ceq findExport({field('NAME, D-TS) ; field('ADDR, FUNC(D-A))} D-US, D-NAME) = D-A</span></span><span class="line"><span class="num" aria-hidden="true">124</span><span class="source" id="d124">    if bytesText(D-TS) == D-NAME .</span></span><span class="line"><span class="num" aria-hidden="true">125</span><span class="source" id="d125">  ceq findExport({field('NAME, D-TS) ; field('ADDR, D-C)} D-US, D-NAME) = findExport(D-US, D-NAME)</span></span><span class="line"><span class="num" aria-hidden="true">126</span><span class="source" id="d126">    if bytesText(D-TS) =/= D-NAME .</span></span><span class="line"><span class="num" aria-hidden="true">127</span><span class="source" id="d127"></span></span><span class="line"><span class="num" aria-hidden="true">128</span><span class="source" id="d128">  rl [instantiate] : booting(D-H, D-C) =&gt; running(D-H, kstate(D-C, none), initializing, noCalls) .</span></span><span class="line"><span class="num" aria-hidden="true">129</span><span class="source" id="d129">  rl [instantiated] : running(D-H, kstate(Step((D-S ; D-F) ; nil), none), initializing, D-CS)</span></span><span class="line"><span class="num" aria-hidden="true">130</span><span class="source" id="d130">    =&gt; initialized(ready(D-H, D-S, asRecord(rGet(D-F, 'MODULE)), D-CS)) .</span></span><span class="line"><span class="num" aria-hidden="true">131</span><span class="source" id="d131">  rl [call] : call(ready(D-H, D-S, D-MI, D-CS), D-NAME, D-V)</span></span><span class="line"><span class="num" aria-hidden="true">132</span><span class="source" id="d132">    =&gt; running(D-H, kstate(invoke(D-S, exportOf(D-MI, D-NAME), D-V), none), calling(D-MI), D-CS) .</span></span><span class="line"><span class="num" aria-hidden="true">133</span><span class="source" id="d133">  rl [return] : running(D-H, kstate(Step((D-S ; D-F) ; D-V), none), calling(D-MI), D-CS) =&gt; done(ready(D-H, D-S, D-MI, D-CS), D-V) .</span></span><span class="line"><span class="num" aria-hidden="true">134</span><span class="source" id="d134">  rl [trap] : running(D-H, kstate(Step((D-S ; D-F) ; TRAP), none), D-ST, D-CS) =&gt; stopped(D-H, "Wasm trap", D-CS) .</span></span><span class="line"><span class="num" aria-hidden="true">135</span><span class="source" id="d135">endm</span></span></code></pre>
+  </details>
+  <details class="code-lesson"><summary>137–171줄 · memory.grow 실패 rule 빼기</summary>
+<pre><code><span class="line"><span class="num" aria-hidden="true">137</span><span class="source" id="d137">--- Environment assumption (as ckbtc, RACE-MC.md): memory.grow within the Wasm memory limit</span></span><span class="line"><span class="num" aria-hidden="true">138</span><span class="source" id="d138">--- succeeds. The Wasm semantics has two memory.grow rules, success (its condition uses growmem)</span></span><span class="line"><span class="num" aria-hidden="true">139</span><span class="source" id="d139">--- and the specification's nondeterministic failure (returns -1). exec(M) is module M without</span></span><span class="line"><span class="num" aria-hidden="true">140</span><span class="source" id="d140">--- the failure rule; the semantics files are unchanged. If growmem itself fails (beyond the</span></span><span class="line"><span class="num" aria-hidden="true">141</span><span class="source" id="d141">--- limit), no rule applies and the call visibly stops instead of returning -1.</span></span><span class="line"><span class="num" aria-hidden="true">142</span><span class="source" id="d142">fmod EXEC-MODULE is</span></span><span class="line"><span class="num" aria-hidden="true">143</span><span class="source" id="d143">  protecting META-LEVEL .</span></span><span class="line"><span class="num" aria-hidden="true">144</span><span class="source" id="d144">  op exec : Module -&gt; Module .</span></span><span class="line"><span class="num" aria-hidden="true">145</span><span class="source" id="d145">  op dropGrowFailure : RuleSet -&gt; RuleSet .</span></span><span class="line"><span class="num" aria-hidden="true">146</span><span class="source" id="d146">  op isGrowFailure : Term Condition -&gt; Bool .</span></span><span class="line"><span class="num" aria-hidden="true">147</span><span class="source" id="d147">  op hasOp : Term Qid -&gt; Bool .</span></span><span class="line"><span class="num" aria-hidden="true">148</span><span class="source" id="d148">  op hasOpL : TermList Qid -&gt; Bool .</span></span><span class="line"><span class="num" aria-hidden="true">149</span><span class="source" id="d149">  op hasOpC : Condition Qid -&gt; Bool .</span></span><span class="line"><span class="num" aria-hidden="true">150</span><span class="source" id="d150">  var H : Header . var IL : ImportList . var SS : SortSet . var SSDS : SubsortDeclSet .</span></span><span class="line"><span class="num" aria-hidden="true">151</span><span class="source" id="d151">  var OPDS : OpDeclSet . var MAS : MembAxSet . var EQS : EquationSet . var RLS : RuleSet .</span></span><span class="line"><span class="num" aria-hidden="true">152</span><span class="source" id="d152">  vars T T' L R : Term . var TL : TermList . vars F Q : Qid . var C : Condition .</span></span><span class="line"><span class="num" aria-hidden="true">153</span><span class="source" id="d153">  var AS : AttrSet . var S : Sort .</span></span><span class="line"><span class="num" aria-hidden="true">154</span><span class="source" id="d154">  eq exec(mod H is IL sorts SS . SSDS OPDS MAS EQS RLS endm)</span></span><span class="line"><span class="num" aria-hidden="true">155</span><span class="source" id="d155">    = mod H is IL sorts SS . SSDS OPDS MAS EQS dropGrowFailure(RLS) endm .</span></span><span class="line"><span class="num" aria-hidden="true">156</span><span class="source" id="d156">  eq dropGrowFailure(none) = none .</span></span><span class="line"><span class="num" aria-hidden="true">157</span><span class="source" id="d157">  eq dropGrowFailure((crl L =&gt; R if C [AS] .) RLS)</span></span><span class="line"><span class="num" aria-hidden="true">158</span><span class="source" id="d158">    = if isGrowFailure(L, C) then dropGrowFailure(RLS) else (crl L =&gt; R if C [AS] .) dropGrowFailure(RLS) fi .</span></span><span class="line"><span class="num" aria-hidden="true">159</span><span class="source" id="d159">  eq dropGrowFailure((rl L =&gt; R [AS] .) RLS) = (rl L =&gt; R [AS] .) dropGrowFailure(RLS) .</span></span><span class="line"><span class="num" aria-hidden="true">160</span><span class="source" id="d160">  eq isGrowFailure(L, C) = hasOp(L, 'MEMORY.GROW) and not hasOpC(C, 'growmem) .</span></span><span class="line"><span class="num" aria-hidden="true">161</span><span class="source" id="d161">  eq hasOp(F[TL], Q) = F == Q or hasOpL(TL, Q) .</span></span><span class="line"><span class="num" aria-hidden="true">162</span><span class="source" id="d162">  eq hasOp(T, Q) = false [owise] .</span></span><span class="line"><span class="num" aria-hidden="true">163</span><span class="source" id="d163">  eq hasOpL((T, TL), Q) = hasOp(T, Q) or hasOpL(TL, Q) .</span></span><span class="line"><span class="num" aria-hidden="true">164</span><span class="source" id="d164">  eq hasOpL(T, Q) = hasOp(T, Q) [owise] .</span></span><span class="line"><span class="num" aria-hidden="true">165</span><span class="source" id="d165">  eq hasOpL(empty, Q) = false .</span></span><span class="line"><span class="num" aria-hidden="true">166</span><span class="source" id="d166">  eq hasOpC(nil, Q) = false .</span></span><span class="line"><span class="num" aria-hidden="true">167</span><span class="source" id="d167">  eq hasOpC(T = T' /\ C, Q) = hasOp(T, Q) or hasOp(T', Q) or hasOpC(C, Q) .</span></span><span class="line"><span class="num" aria-hidden="true">168</span><span class="source" id="d168">  eq hasOpC(T : S /\ C, Q) = hasOp(T, Q) or hasOpC(C, Q) .</span></span><span class="line"><span class="num" aria-hidden="true">169</span><span class="source" id="d169">  eq hasOpC(T := T' /\ C, Q) = hasOp(T, Q) or hasOp(T', Q) or hasOpC(C, Q) .</span></span><span class="line"><span class="num" aria-hidden="true">170</span><span class="source" id="d170">  eq hasOpC(T =&gt; T' /\ C, Q) = hasOp(T, Q) or hasOp(T', Q) or hasOpC(C, Q) .</span></span><span class="line"><span class="num" aria-hidden="true">171</span><span class="source" id="d171">endfm</span></span></code></pre>
+  </details>
+</details>
+</article>
+<nav class="pager" data-pager aria-label="이전 글과 다음 글"></nav>
+</main>
+<nav class="toc" aria-label="이 글의 목차"></nav>
+</div>
+</body>
+</html>

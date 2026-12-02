@@ -1,0 +1,352 @@
+<!doctype html>
+<html lang="ko" data-root="../../../" data-page="net-maude">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>net.maude 읽기 · Minsung’s Study Blog</title>
+<meta name="description" content="net.maude가 메시지 전송, 시간 흐름, 클라이언트 요청, 네트워크 고장을 어떤 rule로 나눠 탐색하는지 상태 변화 예시와 함께 읽습니다.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="../../../assets/site.css">
+<script src="../../../assets/site.js" defer></script>
+<style>
+.prose .full-source .code-lesson { margin: .65rem 0; padding: .65rem .75rem; }
+.import-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin: 1rem 0; }
+.import-pair > section { min-width: 0; padding: .85rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.import-pair > section.is-maude { border-color: var(--accent); }
+.prose .import-pair h4 { margin: 0 0 .5rem; font-size: 1rem; }
+.prose .import-pair p { margin: 0; }
+.prose .import-pair pre { margin: .5rem 0 .7rem; }
+.path-fig { margin: 1rem 0 1.3rem; padding: .9rem; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); }
+.path-fig figcaption { font-weight: 700; margin-bottom: .6rem; }
+.path-row + .path-row { margin-top: .9rem; padding-top: .9rem; border-top: 1px dashed var(--line-strong); }
+.path-label { display: block; margin-bottom: .45rem; color: var(--ink-2); font-size: .93rem; font-weight: 700; }
+.path-steps { display: grid; grid-template-columns: minmax(0, 1fr) 1.4rem minmax(0, 1fr) 1.4rem minmax(0, 1fr); align-items: stretch; gap: .3rem; }
+.path-box { min-width: 0; padding: .6rem .55rem; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--sunken); font-size: .92rem; line-height: 1.45; }
+.path-box strong { display: block; margin-bottom: .15rem; }
+.path-box code { overflow-wrap: anywhere; }
+.path-box.is-wasm { background: var(--surface); border-color: var(--line-strong); }
+.path-box.is-os { background: var(--amber-soft); border-color: transparent; }
+.path-box.is-maude { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.path-arrow { place-self: center; color: var(--accent); font-size: 1.3rem; line-height: 1; }
+.path-arrow .down { display: none; }
+@media (max-width: 46rem) {
+  .import-pair { grid-template-columns: minmax(0, 1fr); }
+  .path-steps { grid-template-columns: minmax(0, 1fr); }
+  .path-arrow .right { display: none; }
+  .path-arrow .down { display: inline; }
+}
+.path-steps.four { grid-template-columns: minmax(0, 1fr) 1.4rem minmax(0, 1fr) 1.4rem minmax(0, 1fr) 1.4rem minmax(0, 1fr); }
+@media (max-width: 46rem) { .path-steps.four { grid-template-columns: minmax(0, 1fr); } }
+.state-box { font-family: var(--mono); font-size: .9rem; }
+.contract q { quotes: "“" "”"; font-style: italic; }
+.easy { display: block; margin-top: .2rem; color: var(--ink-2); font-size: .9em; }
+.sig { font-family: var(--mono); font-size: .85em; overflow-wrap: anywhere; }
+.branch-box { display: grid; gap: .3rem; }
+.branch-box span { display: block; padding: .3rem .45rem; border-radius: 6px; background: var(--surface); color: var(--ink); font-size: .88rem; }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<div class="layout">
+<main class="main" id="main">
+<nav class="crumbs" data-crumbs aria-label="현재 위치"></nav>
+<header class="page-head">
+<span class="eyebrow">willemt/raft · 코드 읽기</span>
+<h1>net.maude 읽기</h1>
+<p class="lead"><code>host.maude</code>가 적어 둔 메시지를 언제 전송할지, 타이머와 클라이언트 요청을 언제 실행할지, 메시지를 언제 잃어버리거나 복제할지를 정하는 파일이 <code>raft/willemt/net.maude</code>입니다. rule 하나마다 상태가 어떻게 바뀌는지 예시로 읽습니다.</p>
+<div class="meta"><span class="badge badge-wip">작성 중</span></div>
+</header>
+<article class="prose">
+
+<h2 id="why">1. 이 파일은 왜 있어야 하나요?</h2>
+<p><code>host.maude</code>는 서버가 보낸 메시지를 <code>OUT</code>에 <strong>적기만</strong> 했습니다. 그다음 일은 <code>net.maude</code>가 정합니다.</p>
+<ul>
+  <li>적힌 메시지를 언제 상대 서버에 전송할지</li>
+  <li>서버의 타이머(<code>periodic</code>)와 클라이언트 요청(<code>submit</code>)을 언제 부를지</li>
+  <li>메시지를 잃어버리거나 복제하거나 네트워크를 끊는 일을 언제 일으킬지</li>
+</ul>
+<p>실제 시스템에서는 운영체제, 네트워크, 시간이 이 순서를 정합니다. Maude에서는 <code>net.maude</code>의 rule이 <strong>가능한 순서를 모두</strong> 나눠서 탐색합니다.</p>
+
+<figure class="path-fig" aria-labelledby="loop-title">
+  <figcaption id="loop-title">한 단계가 도는 방식</figcaption>
+  <div class="path-row">
+    <div class="path-steps four">
+      <div class="path-box is-maude"><strong><code>net.maude</code> rule</strong>다음에 일어날 일 하나를 고름<br>(<code>tick</code>, <code>deliver</code>, <code>client</code>, …)</div>
+      <div class="path-arrow" aria-hidden="true"><span class="right">→</span><span class="down">↓</span></div>
+      <div class="path-box is-wasm"><strong>Raft Wasm</strong>그 서버의 export 하나를 끝까지 실행<br>(<code>periodic</code>, <code>recv_words</code>, <code>submit</code>, …)</div>
+      <div class="path-arrow" aria-hidden="true"><span class="right">→</span><span class="down">↓</span></div>
+      <div class="path-box is-maude"><strong><code>host.maude</code></strong>실행 중 import를 처리<br>(보낸 메시지는 <code>OUT</code>에)</div>
+      <div class="path-arrow" aria-hidden="true"><span class="right">→</span><span class="down">↓</span></div>
+      <div class="path-box is-maude"><strong><code>commit</code></strong><code>OUT</code>을 네트워크의 <code>msg</code>로 옮기고 다음 단계로</div>
+    </div>
+  </div>
+</figure>
+
+<div class="callout key">
+  <span class="callout-title">핵심</span>
+  <p>한 단계 = <strong>서버 하나의 export 호출 하나를 끝까지 실행</strong>하는 것입니다. 그 사이에 다른 서버는 끼어들지 않습니다.</p>
+</div>
+<details>
+  <summary>왜 호출 하나를 통째로 한 단계로 보나요?</summary>
+  <p>서버끼리는 메모리를 공유하지 않고 메시지로만 영향을 주고받습니다. 그래서 서버 1의 호출이 반쯤 진행된 순간에 서버 2가 무엇을 하든, 서버 1의 계산 결과는 바뀌지 않습니다. 달라질 수 있는 것은 <strong>메시지가 언제 도착하느냐</strong>뿐이고, 그 순서는 <code>deliver</code> rule이 모두 탐색합니다. 이렇게 하면 Wasm 명령어 하나하나 사이의 끼어들기를 볼 필요가 없어 상태 수가 크게 줄어듭니다. 이것은 모델의 가정이므로 12절 표에도 적었습니다.</p>
+  <p>구현은 <a href="#n54"><code>atomic</code></a>입니다. <code>metaRewrite</code>로 호출을 끝까지 계산한 결과만 상태에 남깁니다.</p>
+</details>
+
+<h2 id="state">2. 상태 한눈에 보기</h2>
+<p>전체 상태는 <code>world(…)</code> 하나이고, 그 안에 아래 항목들이 <code>&amp;</code>로 섞여 들어 있습니다. 순서는 의미가 없습니다(<a href="#n35"><code>assoc comm</code></a>).</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">항목</th><th scope="col">뜻</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><code>node(I, 인스턴스, 기록, T)</code></th><td>서버 <code>I</code>. Wasm 인스턴스(메모리 포함), <code>host.maude</code>의 서버 기록, 남은 <code>tick</code> 횟수 <code>T</code></td></tr>
+    <tr><th scope="row"><code>msg(F, I, 내용, k)</code></th><td><code>F</code>가 <code>I</code>에게 보낸, 아직 도착하지 않은 메시지. <code>k</code>는 <code>F</code>가 보낸 몇 번째 메시지인지(0부터)</td></tr>
+    <tr><th scope="row"><code>trapped(I, 이유)</code></th><td>멈춘 서버 (<code>"Wasm trap"</code>, <code>"RAFT_ERR_SHUTDOWN"</code>, <code>"unsupported …"</code>)</td></tr>
+    <tr><th scope="row"><code>client(I, export, 인자)</code></th><td>아직 처리되지 않은 클라이언트 요청 하나</td></tr>
+    <tr><th scope="row"><code>drops(n)</code>, <code>dups(n)</code>, <code>parts(n)</code>, <code>cures(n)</code></th><td>남은 유실·중복·분리·복구 횟수</td></tr>
+    <tr><th scope="row"><code>parted(I)</code></th><td>지금 다른 서버들과 끊긴 서버</td></tr>
+  </tbody>
+</table>
+</div>
+<p>실제 실행 결과에서 본 상태입니다(<code>raft/willemt/logs/commit-fix-dup0.log</code>, 서버 3개, 서버 1에 <code>submit(7)</code>).</p>
+<pre><code>parts(0) &amp; cures(0) &amp; drops(0) &amp; dups(0)
+&amp; node(...) &amp; node(...) &amp; node(...)
+&amp; msg(1, 3, 1 1 1 0 0, 1)
+&amp; msg(1, 2, 3 1 0 0 0 0, 2)
+&amp; msg(1, 3, 3 1 0 0 0 0, 3)
+&amp; msg(1, 3, 3 1 0 0 0 1 1 1 0 7, 5)</code></pre>
+<p>읽는 법: <code>msg(1, 3, 1 1 1 0 0, 1)</code>은 서버 1이 서버 3에게 보낸 투표 요청(종류 1, term 1, 후보 1)이고 서버 1의 1번째 메시지입니다. 마지막 <code>msg</code>는 AppendEntries(종류 3)인데, 끝에 값 <code>7</code>짜리 로그 항목 하나가 실려 있습니다. 네 메시지 모두 아직 서버 3, 서버 2에 도착하지 않았습니다.</p>
+
+<h2 id="rules">3. rule 표</h2>
+<p>각 단계에서 Maude는 지금 걸릴 수 있는 rule을 <strong>모두</strong> 하나씩 시도해 갈래를 만듭니다.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">rule</th><th scope="col">언제 걸리나</th><th scope="col">무엇을 하나</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><a href="#tick"><code>tick</code></a></th><td>서버의 남은 <code>tick</code>이 1 이상</td><td>그 서버의 <code>periodic(TICK)</code> 실행. 선거 시작, heartbeat 전송 등</td></tr>
+    <tr><th scope="row"><a href="#deliver"><code>deliver</code></a></th><td>도착하지 않은 <code>msg</code>가 있고, 그 링크가 끊기지 않음</td><td>받는 서버의 <code>recv_words</code> …, <code>recv_end</code> 실행</td></tr>
+    <tr><th scope="row"><a href="#client"><code>client</code></a></th><td>처리되지 않은 <code>client(…)</code>가 있음</td><td>그 서버의 export(예: <code>submit(7)</code>) 실행</td></tr>
+    <tr><th scope="row"><a href="#drop"><code>drop</code></a></th><td><code>msg</code>가 있고 <code>drops</code>가 1 이상</td><td>메시지 하나를 없앰</td></tr>
+    <tr><th scope="row"><a href="#drop"><code>dup</code></a></th><td><code>msg</code>가 있고 <code>dups</code>가 1 이상</td><td>메시지 하나를 두 개로 만듦</td></tr>
+    <tr><th scope="row"><a href="#partition"><code>partition</code></a></th><td><code>parts</code>가 1 이상이고 끊긴 서버가 없음</td><td>서버 하나를 나머지와 끊음</td></tr>
+    <tr><th scope="row"><a href="#partition"><code>recover</code></a></th><td>끊긴 서버가 있고 <code>cures</code>가 1 이상</td><td>끊긴 것을 다시 이음</td></tr>
+  </tbody>
+</table>
+</div>
+<p>앞의 3개는 서버의 Wasm 코드를 실행합니다. 뒤의 4개는 Wasm을 실행하지 않고 네트워크 상태만 바꿉니다. 재현용 rule(<code>client-seq</code>, <code>deliver-seq</code>, <code>deliver-seq-k</code>)은 <a href="#script">11절</a>에 따로 있습니다.</p>
+
+<h2 id="tick">4. <code>tick</code> · 시간이 흐름</h2>
+<p>Raft는 시간이 흐른 것을 <code>raft_periodic(r, 경과 ms)</code>로 알립니다. 선거 시간 제한이 지났으면 선거를 시작하고, 리더라면 heartbeat를 보냅니다.</p>
+<div class="import-pair">
+  <section>
+    <h4>규칙</h4>
+    <ul>
+      <li>남은 <code>tick</code>이 있는 서버 아무나 하나를 골라 <code>periodic(TICK)</code>을 부른다.</li>
+      <li>그 서버의 남은 <code>tick</code>을 1 줄인다.</li>
+      <li><code>TICK</code>(ms)과 서버별 <code>tick</code> 횟수는 <code>run.py --tick 1000 --ticks-per-node 2,0,0</code>처럼 정한다.</li>
+    </ul>
+  </section>
+  <section class="is-maude">
+    <h4><code>net.maude</code> <a href="#n193">193–195줄</a></h4>
+    <pre><code>rl [tick] : world(node(I, I0, H, s T) &amp; S)
+  =&gt; world(commit(I, T,
+       run(I0, H, "periodic", CONST(I32, # TICK))) &amp; S) .</code></pre>
+    <p><code>s T</code>는 “1 이상”이라는 패턴이고, 실행 뒤 남은 횟수는 <code>T</code>가 됩니다.</p>
+  </section>
+</div>
+<p>예: 서버 1의 선거 시간이 지났을 때</p>
+<pre><code>전: node(1, …, 2) &amp; node(2, …, 0) &amp; node(3, …, 0)
+후: node(1, …, 1) &amp; node(2, …, 0) &amp; node(3, …, 0)
+    &amp; msg(1, 2, 1 1 1 0 0, 0) &amp; msg(1, 3, 1 1 1 0 0, 1)</code></pre>
+<p>서버 1이 후보가 되어 term 1로 서버 2, 3에 투표를 요청했습니다. 남은 <code>tick</code>은 2 → 1입니다.</p>
+<div class="callout warn">
+  <span class="callout-title"><code>tick</code> 횟수는 왜 제한하나요?</span>
+  <p>제한이 없으면 시간이 끝없이 흘러 term도 끝없이 커지고, 상태가 무한해져 탐색이 끝나지 않습니다. 그래서 “각 서버의 타이머는 최대 몇 번”으로 묶습니다. 이 범위 밖은 검사한 것이 아닙니다.</p>
+</div>
+
+<h2 id="deliver">5. <code>deliver</code> · 메시지가 도착함</h2>
+<div class="import-pair">
+  <section>
+    <h4>규칙</h4>
+    <ul>
+      <li>네트워크에 있는 <code>msg(F, I, 내용, k)</code> 아무거나 하나를 골라 서버 <code>I</code>에게 준다.</li>
+      <li>내용을 8개씩 잘라 <code>recv_words(n, w0..w7)</code>로 넘기고, 마지막에 <code>recv_end(F)</code>를 부른다.</li>
+      <li>링크가 끊겨 있으면 걸리지 않는다. 메시지는 그대로 남는다.</li>
+    </ul>
+  </section>
+  <section class="is-maude">
+    <h4><code>net.maude</code> <a href="#n102">102–104줄</a></h4>
+    <pre><code>crl [deliver] :
+    world(node(I, I0, H, T) &amp; msg(F, I, A, N) &amp; S)
+ =&gt; world(commit(I, T,
+      feed(done(withHost(I0, clearOut(H)), nil), F, A)) &amp; S)
+ if link(F, I, S) /\ inOrder(F, I, N, S) /\ free(S) .</code></pre>
+    <p><code>feed</code>(<a href="#n68">68–76줄</a>)가 <code>recv_words</code>를 8개씩 부르고 끝에 <code>recv_end</code>를 부릅니다.</p>
+  </section>
+</div>
+<p>예: 서버 2가 서버 1의 투표 요청을 받음</p>
+<pre><code>전: msg(1, 2, 1 1 1 0 0, 0) &amp; …
+    서버 2 실행: recv_words(5, 1,1,1,0,0, 0,0,0)
+                 recv_end(1)     → 투표 응답을 보냄
+후: msg(2, 1, 2 1 1, 0) &amp; …      (종류 2 = 투표 응답, term 1, 찬성 1)</code></pre>
+<p><strong>어떤 메시지를 먼저 고를지는 정해져 있지 않습니다.</strong> 네트워크에 <code>msg</code>가 셋이면 갈래도 셋이 생기고, Maude는 셋 다 따라갑니다. 이것이 “순서 바뀜”을 탐색하는 방법입니다.</p>
+<details>
+  <summary>조건 세 개 (<code>link</code>, <code>inOrder</code>, <code>free</code>)</summary>
+  <ul>
+    <li><code>link(F, I, S)</code>: <code>F</code>와 <code>I</code> 사이가 <code>partition</code>이나 <code>--cut</code>으로 끊기지 않았는가 (<a href="#n140">140–145줄</a>)</li>
+    <li><code>inOrder(F, I, N, S)</code>: <code>--fifo</code>일 때만 의미가 있습니다. <code>F</code>→<code>I</code>로 더 먼저 보낸 메시지가 남아 있으면 이 메시지는 아직 못 받습니다 (<a href="#n119">119–122줄</a>). 기본은 항상 참입니다.</li>
+    <li><code>free(S)</code>: <code>--replay</code>로 스크립트만 따라갈 때는 거짓입니다 (<a href="#n110">110–115줄</a>). 기본은 항상 참입니다.</li>
+  </ul>
+</details>
+
+<h2 id="client">6. <code>client</code> · 클라이언트 요청</h2>
+<div class="import-pair">
+  <section>
+    <h4>규칙</h4>
+    <ul>
+      <li>처리되지 않은 요청 <code>client(I, export, 인자)</code>가 있으면, 서버 <code>I</code>에서 그 export를 한 번 실행하고 요청을 지운다.</li>
+      <li>요청은 <code>run.py --client 1:submit:7</code>처럼 넣는다. 언제 처리될지는 정하지 않으므로, 다른 사건 사이 어디에서든 일어날 수 있다.</li>
+    </ul>
+  </section>
+  <section class="is-maude">
+    <h4><code>net.maude</code> <a href="#n190">190–192줄</a></h4>
+    <pre><code>rl [client] :
+    world(node(I, I0, H, T) &amp; client(I, K, A) &amp; S)
+ =&gt; world(commit(I, T, run(I0, H, K, args(A))) &amp; S) .</code></pre>
+  </section>
+</div>
+<p>예: 서버 1이 리더일 때 <code>submit(7)</code></p>
+<pre><code>전: client(1, "submit", 7) &amp; …
+후: msg(1, 2, 3 1 0 0 0 1 1 1 0 7, 4) &amp; msg(1, 3, 3 1 0 0 0 1 1 1 0 7, 5) &amp; …</code></pre>
+<p>리더가 값 <code>7</code>짜리 항목을 로그에 넣고 AppendEntries로 보냈습니다. 서버 1이 리더가 아니면 <code>submit</code>은 거절되고 메시지도 나가지 않습니다. 두 갈래 모두 탐색됩니다.</p>
+
+<h2 id="commit">7. <code>commit</code> · 호출이 끝난 뒤</h2>
+<p><code>tick</code>, <code>deliver</code>, <code>client</code>는 모두 호출이 끝나면 <code>commit</code>(<a href="#n95">95–100줄</a>)으로 결과를 정리합니다. 호출이 어떻게 끝났는지에 따라 셋으로 나뉩니다.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">호출 결과</th><th scope="col">서버</th><th scope="col">보낸 메시지(<code>OUT</code>)</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">정상 끝 <code>done</code></th><td><code>node(…)</code>로 남음. 바뀐 메모리와 기록 반영</td><td><code>msg</code>로 네트워크에 추가</td></tr>
+    <tr><th scope="row">멈춤 <code>stopped</code> (trap, shutdown)</th><td><code>trapped(I, 이유)</code></td><td>멈추기 전까지 보낸 것은 <code>msg</code>로 추가</td></tr>
+    <tr><th scope="row">모델 없음 <code>unsupported</code></th><td><code>trapped(I, "unsupported …")</code></td><td>추가하지 않음</td></tr>
+  </tbody>
+</table>
+</div>
+<p>메시지 번호 <code>k</code>는 서버 기록의 <code>SENTC</code>(지금까지 보낸 수)에서 이어서 붙입니다(<a href="#n85">85–93줄</a>). 예를 들어 서버 1이 이미 메시지 4개(0–3)를 보냈다면, 이번 호출의 메시지는 4, 5가 됩니다. 이 번호는 <code>--fifo</code>와 재현 스크립트에서 “어느 쪽이 먼저 보낸 것인가”를 가릴 때만 씁니다.</p>
+
+<h2 id="drop">8. <code>drop</code>, <code>dup</code> · 메시지 유실과 중복</h2>
+<div class="import-pair">
+  <section>
+    <h4><code>drop</code> <a href="#n153">153–154줄</a></h4>
+    <pre><code>rl [drop] : world(msg(F, I, A, N) &amp; drops(s T) &amp; S)
+         =&gt; world(drops(T) &amp; S) .</code></pre>
+    <pre><code>전: msg(1, 2, 1 1 1 0 0, 0) &amp; drops(1)
+후: drops(0)</code></pre>
+  </section>
+  <section>
+    <h4><code>dup</code> <a href="#n155">155–157줄</a></h4>
+    <pre><code>rl [dup] : world(msg(F, I, A, N) &amp; dups(s T) &amp; S)
+        =&gt; world(msg(F, I, A, N) &amp; msg(F, I, A, N)
+                 &amp; dups(T) &amp; S) .</code></pre>
+    <pre><code>전: msg(1, 2, 1 1 1 0 0, 0) &amp; dups(1)
+후: msg(1, 2, 1 1 1 0 0, 0) &amp; msg(1, 2, 1 1 1 0 0, 0) &amp; dups(0)</code></pre>
+  </section>
+</div>
+<p>복제된 두 메시지는 따로 전송되거나 따로 사라질 수 있습니다. 둘 다 Wasm을 실행하지 않고 네트워크만 바꿉니다. 횟수는 <code>run.py --drops 1 --dups 1</code>처럼 정하고, 기본은 0입니다. 횟수를 두는 이유는 탐색이 끝나게 하기 위해서입니다. 특히 중복은 제한이 없으면 메시지가 끝없이 늘어납니다.</p>
+
+<h3 id="partition">네트워크 분리 · <code>partition</code>, <code>recover</code></h3>
+<p><code>partition</code>(<a href="#n149">149–151줄</a>)은 서버 하나를 나머지와 끊어 <code>parted(I)</code>를 남깁니다. 끊긴 동안 그 서버와 다른 서버 사이의 메시지는 <code>deliver</code>가 걸리지 않아 <strong>네트워크에 그대로 남고</strong>, <code>recover</code>(<a href="#n152">152줄</a>)로 다시 이어지면 그때 전송될 수 있습니다. 횟수는 <code>--partitions</code>, <code>--recoveries</code>로 정합니다.</p>
+<pre><code>partition 전: node(3, …) &amp; msg(1, 3, …) &amp; parts(1)
+partition 후: node(3, …) &amp; msg(1, 3, …) &amp; parts(0) &amp; parted(3)    ← msg(1, 3)은 못 받음
+recover 후:   node(3, …) &amp; msg(1, 3, …) &amp; parts(0)                ← 다시 받을 수 있음</code></pre>
+<p><code>--cut 1,2</code>는 서버 1과 2 사이 링크 하나만 영구히 끊습니다(<code>cutl</code>, <a href="#n138">138줄</a>). 나머지 링크는 정상입니다.</p>
+
+<h2 id="boot">9. 시작 · <code>boot</code></h2>
+<p>탐색 전에 서버마다 한 번씩 준비합니다(<a href="#n208">208–225줄</a>). 이 부분은 equation이라 갈래가 생기지 않습니다.</p>
+<ol>
+  <li>Wasm 모듈로 인스턴스를 만듦 (<code>instantiate</code>)</li>
+  <li><code>_initialize</code> 실행 (WASI reactor 모듈의 초기화)</li>
+  <li><code>init(서버 번호, 서버 수, 선거 시간 제한, 요청 시간 제한)</code> 실행</li>
+  <li><code>commit</code>으로 <code>node(I, …, tick 횟수)</code>가 됨</li>
+</ol>
+
+<h2 id="check">10. 무엇을 검사하나</h2>
+<p><code>run.py --command</code>로 고릅니다. 모두 Maude <code>search</code>입니다.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">명령</th><th scope="col">찾는 상태</th><th scope="col">예</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><code>search</code></th><td>멈춘 서버가 있는 상태 <code>trapped(I, E)</code></td><td><code>assert</code> 실패, shutdown</td></tr>
+    <tr><th scope="row"><code>goal</code></th><td>조건을 만족하는 상태</td><td><code>obsOf(1, S, 'O2) == 1</code>: 서버 1이 1번 항목까지 커밋 (<code>obsOf</code>는 <a href="#n205">205–206줄</a>)</td></tr>
+    <tr><th scope="row"><code>boot</code></th><td>탐색 없이 시작 상태만 출력</td><td>설정 확인</td></tr>
+  </tbody>
+</table>
+</div>
+<p>예: <code>commit-fix-dup0</code>은 fix 빌드에서 “서버 1이 커밋하고 서버 2도 그 항목을 받은 상태”를 찾았습니다. 상태 189개를 탐색해 찾았고 약 36초 걸렸습니다(<code>raft/willemt/logs/commit-fix-dup0.log</code>).</p>
+<p><code>WILLEMT-PROPS</code>(<a href="#n228">228–236줄</a>)의 <code>noTrap</code>은 LTL 모델 체킹용 명제(“멈춘 서버가 없다”)입니다. 지금까지 실행은 <code>search</code>만 썼습니다.</p>
+
+<h2 id="script">11. 재현용 rule</h2>
+<p>이미 알고 있는 버그 경로를 그대로 따라가 보고 싶을 때 씁니다. 버그를 <strong>찾을</strong> 때는 쓰지 않습니다. 순서를 정해 주면 탐색이 아니라 재생이 되기 때문입니다.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">rule</th><th scope="col">하는 일</th><th scope="col"><code>run.py</code></th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><code>client-seq</code> <a href="#n165">165줄</a></th><td>N번째로 정한 요청을 N번째에 실행</td><td><code>--seq 1:submit:7</code></td></tr>
+    <tr><th scope="row"><code>deliver-seq</code> <a href="#n171">171줄</a></th><td>N번째에 <code>F</code>→<code>I</code>의 가장 오래된 메시지를 전송</td><td><code>--seq d:1:2</code></td></tr>
+    <tr><th scope="row"><code>deliver-seq-k</code> <a href="#n177">177줄</a></th><td>N번째에 <code>F</code>→<code>I</code>의 K번째로 오래된 메시지를 전송</td><td><code>--seq d:1:2:2</code></td></tr>
+  </tbody>
+</table>
+</div>
+<p><code>--replay</code>를 주면 일반 <code>deliver</code>가 꺼지고 스크립트대로만 메시지가 움직입니다.</p>
+
+<h2 id="assumptions">12. 정리: 손으로 정한 가정</h2>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">대상</th><th scope="col">가정</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">실행 단위</th><td>서버의 export 호출 하나를 끝까지 실행하는 것이 한 단계. 서버끼리 메모리를 공유하지 않는다는 점에 기댄 가정</td></tr>
+    <tr><th scope="row">메시지 순서</th><td>자유 (<code>--fifo</code>를 주면 서버 쌍마다 보낸 순서대로)</td></tr>
+    <tr><th scope="row">유실·중복·분리</th><td><code>--drops</code>, <code>--dups</code>, <code>--partitions</code>, <code>--recoveries</code>로 정한 횟수까지. 기본 0</td></tr>
+    <tr><th scope="row">시간</th><td>한 번의 <code>tick</code>은 <code>TICK</code>ms. 서버마다 정한 횟수까지만</td></tr>
+    <tr><th scope="row">클라이언트</th><td>미리 넣어 둔 요청만. 언제 처리될지는 자유</td></tr>
+    <tr><th scope="row">고장</th><td>멈춘 서버(<code>trapped</code>)는 다시 살아나지 않음. 재시작 없음</td></tr>
+  </tbody>
+</table>
+</div>
+<p>다음은 <a href="net-begin.html">예제 따라가기: 투표 요청 한 번 왕복</a>로 메시지 하나를 처음부터 끝까지 따라가 보면 좋습니다.</p>
+
+<h2 id="source">전체 원본 코드</h2>
+<p><code>modelchecking/raft/willemt/net.maude</code> 전체(236줄)입니다. 해당 줄을 보고 싶을 때 구간을 펼칠 수 있습니다.</p>
+<details class="full-source">
+  <summary><code>net.maude</code> 원본 펼치기</summary>
+  <details class="code-lesson"><summary>1–27줄 · 설명과 실행 모듈</summary>
+<pre><code><span class="line"><span class="num" aria-hidden="true">1</span><span class="source" id="n1">--- A network of willemt/raft servers. Every server is an instance of the same Wasm module (the</span></span><span class="line"><span class="num" aria-hidden="true">2</span><span class="source" id="n2">--- library with harness/willemt-log.c), translated by wasm2maude. Only the network, the passage</span></span><span class="line"><span class="num" aria-hidden="true">3</span><span class="source" id="n3">--- of time and client requests are stated here.</span></span><span class="line"><span class="num" aria-hidden="true">4</span><span class="source" id="n4">---</span></span><span class="line"><span class="num" aria-hidden="true">5</span><span class="source" id="n5">--- One step runs one export call of one server to its end (atomic, by metaRewrite):</span></span><span class="line"><span class="num" aria-hidden="true">6</span><span class="source" id="n6">---   [deliver] a message is received by its destination: recv_words(n, w0..w7) per 8 words, then</span></span><span class="line"><span class="num" aria-hidden="true">7</span><span class="source" id="n7">---             recv_end(from); messages are delivered in any order (the soup is unordered)</span></span><span class="line"><span class="num" aria-hidden="true">8</span><span class="source" id="n8">---   [tick]    a server's timer fires: periodic(TICK), at most the server's remaining ticks</span></span><span class="line"><span class="num" aria-hidden="true">9</span><span class="source" id="n9">---   [client]  a client request token client(node, export, args) calls that export once</span></span><span class="line"><span class="num" aria-hidden="true">10</span><span class="source" id="n10">--- The messages a call sends are added to the soup when the call ends, also when the process</span></span><span class="line"><span class="num" aria-hidden="true">11</span><span class="source" id="n11">--- stops in it (a trap, or the library's shutdown): stopped(node, reason) replaces the server.</span></span><span class="line"><span class="num" aria-hidden="true">12</span><span class="source" id="n12">--- Network faults ([partition], [recover], [drop], [dup]) are bounded by budgets in the soup.</span></span><span class="line"><span class="num" aria-hidden="true">13</span><span class="source" id="n13">--- Not modeled: crashes and restarts.</span></span><span class="line"><span class="num" aria-hidden="true">14</span><span class="source" id="n14"></span></span><span class="line"><span class="num" aria-hidden="true">15</span><span class="source" id="n15">load host.maude</span></span><span class="line"><span class="num" aria-hidden="true">16</span><span class="source" id="n16">sload model-checker.maude</span></span><span class="line"><span class="num" aria-hidden="true">17</span><span class="source" id="n17"></span></span><span class="line"><span class="num" aria-hidden="true">18</span><span class="source" id="n18">mod WILLEMT-META is</span></span><span class="line"><span class="num" aria-hidden="true">19</span><span class="source" id="n19">  protecting WILLEMT-HOST .</span></span><span class="line"><span class="num" aria-hidden="true">20</span><span class="source" id="n20">  protecting META-LEVEL .</span></span><span class="line"><span class="num" aria-hidden="true">21</span><span class="source" id="n21">endm</span></span><span class="line"><span class="num" aria-hidden="true">22</span><span class="source" id="n22"></span></span><span class="line"><span class="num" aria-hidden="true">23</span><span class="source" id="n23">fmod WILLEMT-EXEC is</span></span><span class="line"><span class="num" aria-hidden="true">24</span><span class="source" id="n24">  protecting EXEC-MODULE .</span></span><span class="line"><span class="num" aria-hidden="true">25</span><span class="source" id="n25">  op willemtModule : -&gt; Module [memo] .   --- the module that runs calls (driver.maude)</span></span><span class="line"><span class="num" aria-hidden="true">26</span><span class="source" id="n26">  eq willemtModule = exec(upModule('WILLEMT-META, true)) .</span></span><span class="line"><span class="num" aria-hidden="true">27</span><span class="source" id="n27">endfm</span></span></code></pre>
+  </details>
+  <details class="code-lesson"><summary>29–66줄 · 상태와 호출 실행</summary>
+<pre><code><span class="line"><span class="num" aria-hidden="true">29</span><span class="source" id="n29">mod WILLEMT-NET is</span></span><span class="line"><span class="num" aria-hidden="true">30</span><span class="source" id="n30">  protecting WILLEMT-META .</span></span><span class="line"><span class="num" aria-hidden="true">31</span><span class="source" id="n31">  protecting WILLEMT-EXEC .</span></span><span class="line"><span class="num" aria-hidden="true">32</span><span class="source" id="n32">  sorts RItem RSoup RWorld .</span></span><span class="line"><span class="num" aria-hidden="true">33</span><span class="source" id="n33">  subsort RItem &lt; RSoup .</span></span><span class="line"><span class="num" aria-hidden="true">34</span><span class="source" id="n34">  op none : -&gt; RSoup [ctor] .</span></span><span class="line"><span class="num" aria-hidden="true">35</span><span class="source" id="n35">  op _&amp;_ : RSoup RSoup -&gt; RSoup [ctor assoc comm id: none] .</span></span><span class="line"><span class="num" aria-hidden="true">36</span><span class="source" id="n36"></span></span><span class="line"><span class="num" aria-hidden="true">37</span><span class="source" id="n37">  op node : Nat Instance Record Nat -&gt; RItem [ctor frozen (2 3)] .   --- id, instance, host, ticks left</span></span><span class="line"><span class="num" aria-hidden="true">38</span><span class="source" id="n38">  op msg : Nat Nat SpectecTerminals Nat -&gt; RItem [ctor] .            --- from, to, words,</span></span><span class="line"><span class="num" aria-hidden="true">39</span><span class="source" id="n39">                                                                     --- number among the sender's messages</span></span><span class="line"><span class="num" aria-hidden="true">40</span><span class="source" id="n40">  op trapped : Nat String -&gt; RItem [ctor] .                          --- node, reason it stopped</span></span><span class="line"><span class="num" aria-hidden="true">41</span><span class="source" id="n41">  op client : Nat String SpectecTerminals -&gt; RItem [ctor] .          --- node, export, arguments</span></span><span class="line"><span class="num" aria-hidden="true">42</span><span class="source" id="n42">  op world : RSoup -&gt; RWorld [ctor] .</span></span><span class="line"><span class="num" aria-hidden="true">43</span><span class="source" id="n43"></span></span><span class="line"><span class="num" aria-hidden="true">44</span><span class="source" id="n44">  op TICK : -&gt; Nat .   --- milliseconds passed per timer step (scenario constant)</span></span><span class="line"><span class="num" aria-hidden="true">45</span><span class="source" id="n45"></span></span><span class="line"><span class="num" aria-hidden="true">46</span><span class="source" id="n46">  vars I F T TO : Nat . var I0 : Instance . vars H H2 R : Record . var S : RSoup .</span></span><span class="line"><span class="num" aria-hidden="true">47</span><span class="source" id="n47">  vars K E : String . vars A TS : SpectecTerminals . var MI : Record . var CS : Calls .</span></span><span class="line"><span class="num" aria-hidden="true">48</span><span class="source" id="n48">  var EX : Exec . var V : ValList .</span></span><span class="line"><span class="num" aria-hidden="true">49</span><span class="source" id="n49"></span></span><span class="line"><span class="num" aria-hidden="true">50</span><span class="source" id="n50">  op withHost : Instance Record -&gt; Instance .</span></span><span class="line"><span class="num" aria-hidden="true">51</span><span class="source" id="n51">  eq withHost(ready(H, H2, MI, CS), R) = ready(R, H2, MI, CS) .</span></span><span class="line"><span class="num" aria-hidden="true">52</span><span class="source" id="n52">  op hostOf : Instance -&gt; Record .</span></span><span class="line"><span class="num" aria-hidden="true">53</span><span class="source" id="n53">  eq hostOf(ready(H, H2, MI, CS)) = H .</span></span><span class="line"><span class="num" aria-hidden="true">54</span><span class="source" id="n54">  op atomic : Exec -&gt; Exec .</span></span><span class="line"><span class="num" aria-hidden="true">55</span><span class="source" id="n55">  eq atomic(EX) = downTerm(getTerm(metaRewrite(willemtModule, upTerm(EX), unbounded)), EX) .</span></span><span class="line"><span class="num" aria-hidden="true">56</span><span class="source" id="n56"></span></span><span class="line"><span class="num" aria-hidden="true">57</span><span class="source" id="n57">  --- a call starts with an empty outbox</span></span><span class="line"><span class="num" aria-hidden="true">58</span><span class="source" id="n58">  op clearOut : Record -&gt; Record .</span></span><span class="line"><span class="num" aria-hidden="true">59</span><span class="source" id="n59">  eq clearOut(H) = rPut(H, 'OUT, nil) .</span></span><span class="line"><span class="num" aria-hidden="true">60</span><span class="source" id="n60">  op run : Instance Record String ValList -&gt; Exec .</span></span><span class="line"><span class="num" aria-hidden="true">61</span><span class="source" id="n61">  eq run(I0, H, K, V) = atomic(call(withHost(I0, clearOut(H)), K, V)) .</span></span><span class="line"><span class="num" aria-hidden="true">62</span><span class="source" id="n62"></span></span><span class="line"><span class="num" aria-hidden="true">63</span><span class="source" id="n63">  op args : SpectecTerminals -&gt; ValList .</span></span><span class="line"><span class="num" aria-hidden="true">64</span><span class="source" id="n64">  eq args(nil) = nil .</span></span><span class="line"><span class="num" aria-hidden="true">65</span><span class="source" id="n65">  eq args((# T) A) = CONST(I32, # T) args(A) .</span></span><span class="line"><span class="num" aria-hidden="true">66</span><span class="source" id="n66"></span></span></code></pre>
+  </details>
+  <details class="code-lesson"><summary>67–100줄 · 메시지 전송과 commit</summary>
+<pre><code><span class="line"><span class="num" aria-hidden="true">67</span><span class="source" id="n67">  --- deliver the words A from F: recv_words per 8 words, then recv_end(F)</span></span><span class="line"><span class="num" aria-hidden="true">68</span><span class="source" id="n68">  op feed : Exec Nat SpectecTerminals -&gt; Exec .</span></span><span class="line"><span class="num" aria-hidden="true">69</span><span class="source" id="n69">  vars W1 W2 W3 W4 W5 W6 W7 W8 : SpectecTerminal .</span></span><span class="line"><span class="num" aria-hidden="true">70</span><span class="source" id="n70">  eq feed(done(I0, V), F, W1 W2 W3 W4 W5 W6 W7 W8 A)</span></span><span class="line"><span class="num" aria-hidden="true">71</span><span class="source" id="n71">    = feed(atomic(call(I0, "recv_words", CONST(I32, # 8) args(W1 W2 W3 W4 W5 W6 W7 W8))), F, A) .</span></span><span class="line"><span class="num" aria-hidden="true">72</span><span class="source" id="n72">  ceq feed(done(I0, V), F, A)</span></span><span class="line"><span class="num" aria-hidden="true">73</span><span class="source" id="n73">    = feed(atomic(call(I0, "recv_words", CONST(I32, # nwords(A)) args(pad8(A)))), F, nil)</span></span><span class="line"><span class="num" aria-hidden="true">74</span><span class="source" id="n74">    if A =/= nil /\ nwords(A) &lt; 8 .</span></span><span class="line"><span class="num" aria-hidden="true">75</span><span class="source" id="n75">  eq feed(done(I0, V), F, nil) = atomic(call(I0, "recv_end", CONST(I32, # F))) .</span></span><span class="line"><span class="num" aria-hidden="true">76</span><span class="source" id="n76">  eq feed(EX, F, A) = EX [owise] .   --- a stopped call ends the delivery</span></span><span class="line"><span class="num" aria-hidden="true">77</span><span class="source" id="n77">  op nwords : SpectecTerminals -&gt; Nat .</span></span><span class="line"><span class="num" aria-hidden="true">78</span><span class="source" id="n78">  eq nwords((nil).SpectecTerminals) = 0 .</span></span><span class="line"><span class="num" aria-hidden="true">79</span><span class="source" id="n79">  eq nwords(W1 A) = s nwords(A) .</span></span><span class="line"><span class="num" aria-hidden="true">80</span><span class="source" id="n80">  op pad8 : SpectecTerminals -&gt; SpectecTerminals .</span></span><span class="line"><span class="num" aria-hidden="true">81</span><span class="source" id="n81">  ceq pad8(A) = pad8(A (# 0)) if nwords(A) &lt; 8 .</span></span><span class="line"><span class="num" aria-hidden="true">82</span><span class="source" id="n82">  eq pad8(A) = A [owise] .</span></span><span class="line"><span class="num" aria-hidden="true">83</span><span class="source" id="n83"></span></span><span class="line"><span class="num" aria-hidden="true">84</span><span class="source" id="n84">  --- the messages of a call, numbered from the sender's count of messages sent so far</span></span><span class="line"><span class="num" aria-hidden="true">85</span><span class="source" id="n85">  op sent : Nat Nat SpectecTerminals -&gt; RSoup .</span></span><span class="line"><span class="num" aria-hidden="true">86</span><span class="source" id="n86">  eq sent(F, I, nil) = none .</span></span><span class="line"><span class="num" aria-hidden="true">87</span><span class="source" id="n87">  eq sent(F, I, {field('TO, # TO) ; field('A, A)} TS) = msg(F, TO, A, I) &amp; sent(F, s I, TS) .</span></span><span class="line"><span class="num" aria-hidden="true">88</span><span class="source" id="n88">  op nmsgs : SpectecTerminals -&gt; Nat .</span></span><span class="line"><span class="num" aria-hidden="true">89</span><span class="source" id="n89">  eq nmsgs(nil) = 0 .</span></span><span class="line"><span class="num" aria-hidden="true">90</span><span class="source" id="n90">  eq nmsgs(W1 TS) = s nmsgs(TS) .</span></span><span class="line"><span class="num" aria-hidden="true">91</span><span class="source" id="n91">  --- the host after a call, with the count of messages sent so far updated</span></span><span class="line"><span class="num" aria-hidden="true">92</span><span class="source" id="n92">  op counted : Record -&gt; Record .</span></span><span class="line"><span class="num" aria-hidden="true">93</span><span class="source" id="n93">  eq counted(H) = rPut(H, 'SENTC, # (rNum(H, 'SENTC) + nmsgs(rGet(H, 'OUT)))) .</span></span><span class="line"><span class="num" aria-hidden="true">94</span><span class="source" id="n94"></span></span><span class="line"><span class="num" aria-hidden="true">95</span><span class="source" id="n95">  op commit : Nat Nat Exec -&gt; RSoup .   --- node id, ticks left, result of the call</span></span><span class="line"><span class="num" aria-hidden="true">96</span><span class="source" id="n96">  eq commit(I, T, done(I0, V))</span></span><span class="line"><span class="num" aria-hidden="true">97</span><span class="source" id="n97">    = node(I, withHost(I0, counted(hostOf(I0))), counted(hostOf(I0)), T)</span></span><span class="line"><span class="num" aria-hidden="true">98</span><span class="source" id="n98">      &amp; sent(I, rNum(hostOf(I0), 'SENTC), rGet(hostOf(I0), 'OUT)) .</span></span><span class="line"><span class="num" aria-hidden="true">99</span><span class="source" id="n99">  eq commit(I, T, stopped(H, E, CS)) = trapped(I, E) &amp; sent(I, rNum(H, 'SENTC), rGet(H, 'OUT)) .</span></span><span class="line"><span class="num" aria-hidden="true">100</span><span class="source" id="n100">  eq commit(I, T, unsupported(E, CS)) = trapped(I, "unsupported " + E) .</span></span></code></pre>
+  </details>
+  <details class="code-lesson"><summary>102–122줄 · deliver와 순서 조건</summary>
+<pre><code><span class="line"><span class="num" aria-hidden="true">102</span><span class="source" id="n102">  crl [deliver] : world(node(I, I0, H, T) &amp; msg(F, I, A, N:Nat) &amp; S)</span></span><span class="line"><span class="num" aria-hidden="true">103</span><span class="source" id="n103">    =&gt; world(commit(I, T, feed(done(withHost(I0, clearOut(H)), nil), F, A)) &amp; S)</span></span><span class="line"><span class="num" aria-hidden="true">104</span><span class="source" id="n104">    if link(F, I, S) /\ inOrder(F, I, N:Nat, S) /\ free(S) [print "DELIVER " F "-&gt;" I] .</span></span><span class="line"><span class="num" aria-hidden="true">105</span><span class="source" id="n105">  --- with replay(true) in the soup, messages move only by scripted deliveries (seqd)</span></span><span class="line"><span class="num" aria-hidden="true">106</span><span class="source" id="n106">  op replay : Bool -&gt; RItem [ctor] .</span></span><span class="line"><span class="num" aria-hidden="true">107</span><span class="source" id="n107">  op stepOf : RSoup -&gt; Nat .   --- how many scripted steps have run</span></span><span class="line"><span class="num" aria-hidden="true">108</span><span class="source" id="n108">  eq stepOf(nextc(T) &amp; S) = T .</span></span><span class="line"><span class="num" aria-hidden="true">109</span><span class="source" id="n109">  eq stepOf(S) = 0 [owise] .</span></span><span class="line"><span class="num" aria-hidden="true">110</span><span class="source" id="n110">  op free : RSoup -&gt; Bool .</span></span><span class="line"><span class="num" aria-hidden="true">111</span><span class="source" id="n111">  eq free(replay(true) &amp; S) = false .</span></span><span class="line"><span class="num" aria-hidden="true">112</span><span class="source" id="n112">  --- replayUpTo(K): scripted deliveries only for the first K steps, then free again</span></span><span class="line"><span class="num" aria-hidden="true">113</span><span class="source" id="n113">  op replayUpTo : Nat -&gt; RItem [ctor] .</span></span><span class="line"><span class="num" aria-hidden="true">114</span><span class="source" id="n114">  eq free(replayUpTo(T) &amp; S) = stepOf(S) &gt;= T .</span></span><span class="line"><span class="num" aria-hidden="true">115</span><span class="source" id="n115">  eq free(S) = true [owise] .</span></span><span class="line"><span class="num" aria-hidden="true">116</span><span class="source" id="n116"></span></span><span class="line"><span class="num" aria-hidden="true">117</span><span class="source" id="n117">  --- with fifo(true) in the soup, messages from one node to another arrive in the order sent,</span></span><span class="line"><span class="num" aria-hidden="true">118</span><span class="source" id="n118">  --- as SandTable's MaxUnorderFailures = 0; messages between different pairs still interleave</span></span><span class="line"><span class="num" aria-hidden="true">119</span><span class="source" id="n119">  op fifo : Bool -&gt; RItem [ctor] .</span></span><span class="line"><span class="num" aria-hidden="true">120</span><span class="source" id="n120">  op inOrder : Nat Nat Nat RSoup -&gt; Bool .</span></span><span class="line"><span class="num" aria-hidden="true">121</span><span class="source" id="n121">  ceq inOrder(F, I, N:Nat, fifo(true) &amp; msg(F, I, A, M:Nat) &amp; S) = false if M:Nat &lt; N:Nat .</span></span><span class="line"><span class="num" aria-hidden="true">122</span><span class="source" id="n122">  eq inOrder(F, I, N:Nat, S) = true [owise] .</span></span></code></pre>
+  </details>
+  <details class="code-lesson"><summary>124–157줄 · 네트워크 고장</summary>
+<pre><code><span class="line"><span class="num" aria-hidden="true">124</span><span class="source" id="n124">  --- Network faults, bounded by budgets in the soup (as SandTable's MaxDropMsgFailures,</span></span><span class="line"><span class="num" aria-hidden="true">125</span><span class="source" id="n125">  --- MaxDupMsgFailures, PartitionNodes = 1 and PartitionRecovery):</span></span><span class="line"><span class="num" aria-hidden="true">126</span><span class="source" id="n126">  ---   [partition] one node is cut off from the others; messages across the cut stay in the</span></span><span class="line"><span class="num" aria-hidden="true">127</span><span class="source" id="n127">  ---               network and are delivered after recovery (SandTable partition_keep_msgs)</span></span><span class="line"><span class="num" aria-hidden="true">128</span><span class="source" id="n128">  ---   [recover]   the cut is removed</span></span><span class="line"><span class="num" aria-hidden="true">129</span><span class="source" id="n129">  ---   [drop]      a message in flight is lost</span></span><span class="line"><span class="num" aria-hidden="true">130</span><span class="source" id="n130">  ---   [dup]       a message in flight is duplicated; each copy is delivered (or lost) on its</span></span><span class="line"><span class="num" aria-hidden="true">131</span><span class="source" id="n131">  ---               own, so a copy may also arrive after later messages (the willemt/raft README:</span></span><span class="line"><span class="num" aria-hidden="true">132</span><span class="source" id="n132">  ---               the network may lose, reorder or duplicate messages)</span></span><span class="line"><span class="num" aria-hidden="true">133</span><span class="source" id="n133">  op parts : Nat -&gt; RItem [ctor] .     --- partitions left</span></span><span class="line"><span class="num" aria-hidden="true">134</span><span class="source" id="n134">  op cures : Nat -&gt; RItem [ctor] .     --- recoveries left</span></span><span class="line"><span class="num" aria-hidden="true">135</span><span class="source" id="n135">  op drops : Nat -&gt; RItem [ctor] .     --- message losses left</span></span><span class="line"><span class="num" aria-hidden="true">136</span><span class="source" id="n136">  op dups : Nat -&gt; RItem [ctor] .      --- message duplications left</span></span><span class="line"><span class="num" aria-hidden="true">137</span><span class="source" id="n137">  op parted : Nat -&gt; RItem [ctor] .    --- the node cut off from the others</span></span><span class="line"><span class="num" aria-hidden="true">138</span><span class="source" id="n138">  op cutl : Nat Nat -&gt; RItem [ctor] .  --- a permanent cut of the link between two nodes only</span></span><span class="line"><span class="num" aria-hidden="true">139</span><span class="source" id="n139">                                       --- (partial connectivity; the other links work)</span></span><span class="line"><span class="num" aria-hidden="true">140</span><span class="source" id="n140">  op link : Nat Nat RSoup -&gt; Bool .    --- can a message from F reach I</span></span><span class="line"><span class="num" aria-hidden="true">141</span><span class="source" id="n141">  eq link(F, I, parted(T) &amp; S) = (F == T) == (I == T) and linkC(F, I, S) .</span></span><span class="line"><span class="num" aria-hidden="true">142</span><span class="source" id="n142">  eq link(F, I, S) = linkC(F, I, S) [owise] .</span></span><span class="line"><span class="num" aria-hidden="true">143</span><span class="source" id="n143">  op linkC : Nat Nat RSoup -&gt; Bool .</span></span><span class="line"><span class="num" aria-hidden="true">144</span><span class="source" id="n144">  eq linkC(F, I, cutl(T, TO) &amp; S) = not ((F == T and I == TO) or (F == TO and I == T)) and linkC(F, I, S) .</span></span><span class="line"><span class="num" aria-hidden="true">145</span><span class="source" id="n145">  eq linkC(F, I, S) = true [owise] .</span></span><span class="line"><span class="num" aria-hidden="true">146</span><span class="source" id="n146">  op isParted : RSoup -&gt; Bool .</span></span><span class="line"><span class="num" aria-hidden="true">147</span><span class="source" id="n147">  eq isParted(parted(T) &amp; S) = true .</span></span><span class="line"><span class="num" aria-hidden="true">148</span><span class="source" id="n148">  eq isParted(S) = false [owise] .</span></span><span class="line"><span class="num" aria-hidden="true">149</span><span class="source" id="n149">  crl [partition] : world(node(I, I0, H, T) &amp; parts(s F) &amp; S)</span></span><span class="line"><span class="num" aria-hidden="true">150</span><span class="source" id="n150">    =&gt; world(node(I, I0, H, T) &amp; parts(F) &amp; parted(I) &amp; S)</span></span><span class="line"><span class="num" aria-hidden="true">151</span><span class="source" id="n151">    if not isParted(S) [print "PARTITION " I] .</span></span><span class="line"><span class="num" aria-hidden="true">152</span><span class="source" id="n152">  rl [recover] : world(parted(I) &amp; cures(s F) &amp; S) =&gt; world(cures(F) &amp; S) [print "RECOVER " I] .</span></span><span class="line"><span class="num" aria-hidden="true">153</span><span class="source" id="n153">  rl [drop] : world(msg(F, I, A, N:Nat) &amp; drops(s T) &amp; S) =&gt; world(drops(T) &amp; S)</span></span><span class="line"><span class="num" aria-hidden="true">154</span><span class="source" id="n154">    [print "DROP " F "-&gt;" I] .</span></span><span class="line"><span class="num" aria-hidden="true">155</span><span class="source" id="n155">  rl [dup] : world(msg(F, I, A, N:Nat) &amp; dups(s T) &amp; S)</span></span><span class="line"><span class="num" aria-hidden="true">156</span><span class="source" id="n156">    =&gt; world(msg(F, I, A, N:Nat) &amp; msg(F, I, A, N:Nat) &amp; dups(T) &amp; S)</span></span><span class="line"><span class="num" aria-hidden="true">157</span><span class="source" id="n157">    [print "DUP " F "-&gt;" I] .</span></span></code></pre>
+  </details>
+  <details class="code-lesson"><summary>159–188줄 · 재현용 rule</summary>
+<pre><code><span class="line"><span class="num" aria-hidden="true">159</span><span class="source" id="n159">  --- scripted client requests: seqc(N, ...) runs only as the N-th one, and only when no message</span></span><span class="line"><span class="num" aria-hidden="true">160</span><span class="source" id="n160">  --- is in flight (each request starts after the previous one's messages were delivered, in any</span></span><span class="line"><span class="num" aria-hidden="true">161</span><span class="source" id="n161">  --- order); with barrier(false) it may also run while messages are in flight</span></span><span class="line"><span class="num" aria-hidden="true">162</span><span class="source" id="n162">  op seqc : Nat Nat String SpectecTerminals -&gt; RItem [ctor] .   --- position, node, export, arguments</span></span><span class="line"><span class="num" aria-hidden="true">163</span><span class="source" id="n163">  op nextc : Nat -&gt; RItem [ctor] .                              --- position of the next scripted step</span></span><span class="line"><span class="num" aria-hidden="true">164</span><span class="source" id="n164">  op barrier : Bool -&gt; RItem [ctor] .</span></span><span class="line"><span class="num" aria-hidden="true">165</span><span class="source" id="n165">  crl [client-seq] : world(node(I, I0, H, T) &amp; seqc(F, I, K, A) &amp; nextc(F) &amp; barrier(B:Bool) &amp; S)</span></span><span class="line"><span class="num" aria-hidden="true">166</span><span class="source" id="n166">    =&gt; world(commit(I, T, run(I0, H, K, args(A))) &amp; nextc(s F) &amp; barrier(B:Bool) &amp; S)</span></span><span class="line"><span class="num" aria-hidden="true">167</span><span class="source" id="n167">    if not B:Bool or noMsg(S) [print "CLIENT-SEQ " K " at " I] .</span></span><span class="line"><span class="num" aria-hidden="true">168</span><span class="source" id="n168">  --- scripted delivery: seqd(N, F, I) delivers, as the N-th scripted step, the oldest message</span></span><span class="line"><span class="num" aria-hidden="true">169</span><span class="source" id="n169">  --- from F to I (a replay of a given trace; with fifo(true) this is the next one on the channel)</span></span><span class="line"><span class="num" aria-hidden="true">170</span><span class="source" id="n170">  op seqd : Nat Nat Nat -&gt; RItem [ctor] .</span></span><span class="line"><span class="num" aria-hidden="true">171</span><span class="source" id="n171">  crl [deliver-seq] : world(node(I, I0, H, T) &amp; msg(F, I, A, N:Nat) &amp; seqd(TO, F, I) &amp; nextc(TO) &amp; S)</span></span><span class="line"><span class="num" aria-hidden="true">172</span><span class="source" id="n172">    =&gt; world(commit(I, T, feed(done(withHost(I0, clearOut(H)), nil), F, A)) &amp; nextc(s TO) &amp; S)</span></span><span class="line"><span class="num" aria-hidden="true">173</span><span class="source" id="n173">    if oldest(F, I, N:Nat, S) /\ link(F, I, S) [print "DELIVER-SEQ " F "-&gt;" I] .</span></span><span class="line"><span class="num" aria-hidden="true">174</span><span class="source" id="n174">  --- seqdk(N, F, I, K): the K-th oldest message from F to I instead (K = 1 is the oldest); not</span></span><span class="line"><span class="num" aria-hidden="true">175</span><span class="source" id="n175">  --- with dups (copies share their number, run.py rejects the combination)</span></span><span class="line"><span class="num" aria-hidden="true">176</span><span class="source" id="n176">  op seqdk : Nat Nat Nat Nat -&gt; RItem [ctor] .</span></span><span class="line"><span class="num" aria-hidden="true">177</span><span class="source" id="n177">  crl [deliver-seq-k] : world(node(I, I0, H, T) &amp; msg(F, I, A, N:Nat) &amp; seqdk(TO, F, I, s K:Nat) &amp; nextc(TO) &amp; S)</span></span><span class="line"><span class="num" aria-hidden="true">178</span><span class="source" id="n178">    =&gt; world(commit(I, T, feed(done(withHost(I0, clearOut(H)), nil), F, A)) &amp; nextc(s TO) &amp; S)</span></span><span class="line"><span class="num" aria-hidden="true">179</span><span class="source" id="n179">    if older(F, I, N:Nat, S) == K:Nat /\ link(F, I, S) [print "DELIVER-SEQ " F "-&gt;" I] .</span></span><span class="line"><span class="num" aria-hidden="true">180</span><span class="source" id="n180">  op older : Nat Nat Nat RSoup -&gt; Nat .   --- how many messages from F to I are older</span></span><span class="line"><span class="num" aria-hidden="true">181</span><span class="source" id="n181">  ceq older(F, I, N:Nat, msg(F, I, A, M:Nat) &amp; S) = s older(F, I, N:Nat, S) if M:Nat &lt; N:Nat .</span></span><span class="line"><span class="num" aria-hidden="true">182</span><span class="source" id="n182">  eq older(F, I, N:Nat, S) = 0 [owise] .</span></span><span class="line"><span class="num" aria-hidden="true">183</span><span class="source" id="n183">  op oldest : Nat Nat Nat RSoup -&gt; Bool .</span></span><span class="line"><span class="num" aria-hidden="true">184</span><span class="source" id="n184">  ceq oldest(F, I, N:Nat, msg(F, I, A, M:Nat) &amp; S) = false if M:Nat &lt; N:Nat .</span></span><span class="line"><span class="num" aria-hidden="true">185</span><span class="source" id="n185">  eq oldest(F, I, N:Nat, S) = true [owise] .</span></span><span class="line"><span class="num" aria-hidden="true">186</span><span class="source" id="n186">  op noMsg : RSoup -&gt; Bool .</span></span><span class="line"><span class="num" aria-hidden="true">187</span><span class="source" id="n187">  eq noMsg(msg(F, I, A, N:Nat) &amp; S) = false .</span></span><span class="line"><span class="num" aria-hidden="true">188</span><span class="source" id="n188">  eq noMsg(S) = true [owise] .</span></span></code></pre>
+  </details>
+  <details class="code-lesson"><summary>190–206줄 · client, tick, 검사용 함수</summary>
+<pre><code><span class="line"><span class="num" aria-hidden="true">190</span><span class="source" id="n190">  rl [client] : world(node(I, I0, H, T) &amp; client(I, K, A) &amp; S)</span></span><span class="line"><span class="num" aria-hidden="true">191</span><span class="source" id="n191">    =&gt; world(commit(I, T, run(I0, H, K, args(A))) &amp; S)</span></span><span class="line"><span class="num" aria-hidden="true">192</span><span class="source" id="n192">    [print "CLIENT " K " at " I] .</span></span><span class="line"><span class="num" aria-hidden="true">193</span><span class="source" id="n193">  rl [tick] : world(node(I, I0, H, s T) &amp; S)</span></span><span class="line"><span class="num" aria-hidden="true">194</span><span class="source" id="n194">    =&gt; world(commit(I, T, run(I0, H, "periodic", CONST(I32, # TICK))) &amp; S)</span></span><span class="line"><span class="num" aria-hidden="true">195</span><span class="source" id="n195">    [print "TICK " I] .</span></span><span class="line"><span class="num" aria-hidden="true">196</span><span class="source" id="n196"></span></span><span class="line"><span class="num" aria-hidden="true">197</span><span class="source" id="n197">  --- no message in flight and no client request left</span></span><span class="line"><span class="num" aria-hidden="true">198</span><span class="source" id="n198">  op quiet : RSoup -&gt; Bool .</span></span><span class="line"><span class="num" aria-hidden="true">199</span><span class="source" id="n199">  eq quiet(msg(F, I, A, N:Nat) &amp; S) = false .</span></span><span class="line"><span class="num" aria-hidden="true">200</span><span class="source" id="n200">  eq quiet(client(I, K, A) &amp; S) = false .</span></span><span class="line"><span class="num" aria-hidden="true">201</span><span class="source" id="n201">  eq quiet(seqc(F, I, K, A) &amp; S) = false .</span></span><span class="line"><span class="num" aria-hidden="true">202</span><span class="source" id="n202">  eq quiet(seqd(F, I, TO) &amp; S) = false .</span></span><span class="line"><span class="num" aria-hidden="true">203</span><span class="source" id="n203">  eq quiet(seqdk(F, I, TO, T) &amp; S) = false .</span></span><span class="line"><span class="num" aria-hidden="true">204</span><span class="source" id="n204">  eq quiet(S) = true [owise] .</span></span><span class="line"><span class="num" aria-hidden="true">205</span><span class="source" id="n205">  op obsOf : Nat RSoup Qid -&gt; Nat .   --- an observation of a node (e.g. 'O2, the commit index)</span></span><span class="line"><span class="num" aria-hidden="true">206</span><span class="source" id="n206">  eq obsOf(I, node(I, I0, H, T) &amp; S, Q:Qid) = rNum(H, Q:Qid) .</span></span></code></pre>
+  </details>
+  <details class="code-lesson"><summary>208–236줄 · 시작과 LTL 명제</summary>
+<pre><code><span class="line"><span class="num" aria-hidden="true">208</span><span class="source" id="n208">  --- boot a node: instantiate the module, run _initialize (a WASI reactor), then</span></span><span class="line"><span class="num" aria-hidden="true">209</span><span class="source" id="n209">  --- init(self, n, election timeout, request timeout)</span></span><span class="line"><span class="num" aria-hidden="true">210</span><span class="source" id="n210">  op boot : Nat Nat Nat Nat Nat [Exec] -&gt; RSoup .   --- id, nodes, election, request, ticks, boot term</span></span><span class="line"><span class="num" aria-hidden="true">211</span><span class="source" id="n211">  op booted : Nat Nat Nat Nat Nat [Exec] -&gt; RSoup .</span></span><span class="line"><span class="num" aria-hidden="true">212</span><span class="source" id="n212">  eq boot(I, F, E1:Nat, E2:Nat, T, EK:[Exec])</span></span><span class="line"><span class="num" aria-hidden="true">213</span><span class="source" id="n213">    = booted(I, F, E1:Nat, E2:Nat, T, downTerm(getTerm(metaRewrite(willemtModule, upTerm(EK:[Exec]), unbounded)), EK:[Exec])) .</span></span><span class="line"><span class="num" aria-hidden="true">214</span><span class="source" id="n214">  op hasExport : SpectecTerminals String -&gt; Bool .</span></span><span class="line"><span class="num" aria-hidden="true">215</span><span class="source" id="n215">  eq hasExport(nil, K) = false .</span></span><span class="line"><span class="num" aria-hidden="true">216</span><span class="source" id="n216">  eq hasExport({field('NAME, A) ; field('ADDR, X:SpectecTerminal)} TS, K) = bytesText(A) == K or hasExport(TS, K) .</span></span><span class="line"><span class="num" aria-hidden="true">217</span><span class="source" id="n217">  op reactorInit : Instance -&gt; Exec .</span></span><span class="line"><span class="num" aria-hidden="true">218</span><span class="source" id="n218">  eq reactorInit(ready(H, H2, MI, CS))</span></span><span class="line"><span class="num" aria-hidden="true">219</span><span class="source" id="n219">    = if hasExport(rGet(MI, 'EXPORTS), "_initialize") then atomic(call(ready(H, H2, MI, CS), "_initialize", nil))</span></span><span class="line"><span class="num" aria-hidden="true">220</span><span class="source" id="n220">      else done(ready(H, H2, MI, CS), nil) fi .</span></span><span class="line"><span class="num" aria-hidden="true">221</span><span class="source" id="n221">  op inited : Nat Nat Nat Nat Nat Exec -&gt; RSoup .</span></span><span class="line"><span class="num" aria-hidden="true">222</span><span class="source" id="n222">  eq booted(I, F, E1:Nat, E2:Nat, T, initialized(I0)) = inited(I, F, E1:Nat, E2:Nat, T, reactorInit(I0)) .</span></span><span class="line"><span class="num" aria-hidden="true">223</span><span class="source" id="n223">  eq inited(I, F, E1:Nat, E2:Nat, T, done(I0, V))</span></span><span class="line"><span class="num" aria-hidden="true">224</span><span class="source" id="n224">    = commit(I, T, atomic(call(I0, "init", CONST(I32, # I) CONST(I32, # F) CONST(I32, # E1:Nat) CONST(I32, # E2:Nat)))) .</span></span><span class="line"><span class="num" aria-hidden="true">225</span><span class="source" id="n225">  eq inited(I, F, E1:Nat, E2:Nat, T, EX) = commit(I, T, EX) [owise] .</span></span><span class="line"><span class="num" aria-hidden="true">226</span><span class="source" id="n226">endm</span></span><span class="line"><span class="num" aria-hidden="true">227</span><span class="source" id="n227"></span></span><span class="line"><span class="num" aria-hidden="true">228</span><span class="source" id="n228">mod WILLEMT-PROPS is</span></span><span class="line"><span class="num" aria-hidden="true">229</span><span class="source" id="n229">  protecting WILLEMT-NET .</span></span><span class="line"><span class="num" aria-hidden="true">230</span><span class="source" id="n230">  including MODEL-CHECKER .</span></span><span class="line"><span class="num" aria-hidden="true">231</span><span class="source" id="n231">  subsort RWorld &lt; State .</span></span><span class="line"><span class="num" aria-hidden="true">232</span><span class="source" id="n232">  op noTrap : -&gt; Prop [ctor] .</span></span><span class="line"><span class="num" aria-hidden="true">233</span><span class="source" id="n233">  var S : RSoup . var I : Nat . var E : String .</span></span><span class="line"><span class="num" aria-hidden="true">234</span><span class="source" id="n234">  eq world(trapped(I, E) &amp; S) |= noTrap = false .</span></span><span class="line"><span class="num" aria-hidden="true">235</span><span class="source" id="n235">  eq world(S) |= noTrap = true [owise] .</span></span><span class="line"><span class="num" aria-hidden="true">236</span><span class="source" id="n236">endm</span></span></code></pre>
+  </details>
+</details>
+</article>
+<nav class="pager" data-pager aria-label="이전 글과 다음 글"></nav>
+</main>
+<nav class="toc" aria-label="이 글의 목차"></nav>
+</div>
+</body>
+</html>

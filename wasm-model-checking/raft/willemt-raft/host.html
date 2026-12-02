@@ -1,0 +1,455 @@
+<!doctype html>
+<html lang="ko" data-root="../../../" data-page="host-maude">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>host.maude 읽기 · Minsung’s Study Blog</title>
+<meta name="description" content="willemt/raft Wasm 모듈이 바깥에 맡기는 일(import)을 실제 프로그램 ticketd의 처리와 host.maude의 모델로 나란히 비교합니다.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="../../../assets/site.css">
+<script src="../../../assets/site.js" defer></script>
+<style>
+.prose .full-source .code-lesson { margin: .65rem 0; padding: .65rem .75rem; }
+.import-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; margin: 1rem 0; }
+.import-pair > section { min-width: 0; padding: .85rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.import-pair > section.is-maude { border-color: var(--accent); }
+.prose .import-pair h4 { margin: 0 0 .5rem; font-size: 1rem; }
+.prose .import-pair p { margin: 0; }
+.prose .import-pair pre { margin: .5rem 0 .7rem; }
+.path-fig { margin: 1rem 0 1.3rem; padding: .9rem; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--surface); }
+.path-fig figcaption { font-weight: 700; margin-bottom: .6rem; }
+.path-row + .path-row { margin-top: .9rem; padding-top: .9rem; border-top: 1px dashed var(--line-strong); }
+.path-label { display: block; margin-bottom: .45rem; color: var(--ink-2); font-size: .93rem; font-weight: 700; }
+.path-steps { display: grid; grid-template-columns: minmax(0, 1fr) 1.4rem minmax(0, 1fr) 1.4rem minmax(0, 1fr); align-items: stretch; gap: .3rem; }
+.path-box { min-width: 0; padding: .6rem .55rem; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--sunken); font-size: .92rem; line-height: 1.45; }
+.path-box strong { display: block; margin-bottom: .15rem; }
+.path-box code { overflow-wrap: anywhere; }
+.path-box.is-wasm { background: var(--surface); border-color: var(--line-strong); }
+.path-box.is-os { background: var(--amber-soft); border-color: transparent; }
+.path-box.is-maude { background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink); }
+.path-arrow { place-self: center; color: var(--accent); font-size: 1.3rem; line-height: 1; }
+.path-arrow .down { display: none; }
+@media (max-width: 46rem) {
+  .import-pair { grid-template-columns: minmax(0, 1fr); }
+  .path-steps { grid-template-columns: minmax(0, 1fr); }
+  .path-arrow .right { display: none; }
+  .path-arrow .down { display: inline; }
+}
+.state-box { font-family: var(--mono); font-size: .9rem; }
+.contract q { quotes: "“" "”"; font-style: italic; }
+.easy { display: block; margin-top: .2rem; color: var(--ink-2); font-size: .9em; }
+.sig { font-family: var(--mono); font-size: .85em; overflow-wrap: anywhere; }
+.branch-box { display: grid; gap: .3rem; }
+.branch-box span { display: block; padding: .3rem .45rem; border-radius: 6px; background: var(--surface); color: var(--ink); font-size: .88rem; }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<div class="layout">
+<main class="main" id="main">
+<nav class="crumbs" data-crumbs aria-label="현재 위치"></nav>
+<header class="page-head">
+<span class="eyebrow">willemt/raft · 코드 읽기</span>
+<h1>host.maude 읽기</h1>
+<p class="lead">Wasm 모듈은 메시지 전송, 디스크 저장, 시계 읽기를 스스로 하지 못하고 바깥에 맡깁니다. 이렇게 맡기는 함수가 <strong>import</strong>입니다. <code>host.maude</code>는 그 import를 받았을 때 무슨 일이 일어나는지 Maude로 적은 파일입니다. 여기서는 <code>willemt/raft</code> 빌드가 쓰는 import만 다룹니다.</p>
+<div class="meta"><span class="badge badge-wip">작성 중</span></div>
+</header>
+<article class="prose">
+
+<h2 id="why">1. 이 파일은 왜 있어야 하나요?</h2>
+<p>서버 1이 서버 2에 투표 요청을 보내는 순간을 두 경우로 나눠 봅시다. 위는 실제 프로그램 <a href="https://github.com/willemt/ticketd">ticketd</a>를 컴퓨터에서 직접 실행한 경우이고, 아래는 같은 Raft 코드를 Wasm으로 만들어 Maude에서 실행한 경우입니다.</p>
+
+<figure class="path-fig" aria-labelledby="path-title">
+  <figcaption id="path-title">투표 요청 하나가 나가는 길</figcaption>
+  <div class="path-row">
+    <span class="path-label">ticketd · 컴퓨터에서 직접 실행</span>
+    <div class="path-steps">
+      <div class="path-box is-wasm"><strong><code>raft_server.c</code></strong>투표 요청을 만들고 콜백 호출</div>
+      <div class="path-arrow" aria-hidden="true"><span class="right">→</span><span class="down">↓</span></div>
+      <div class="path-box is-wasm"><strong><code>ticketd main.c</code></strong><code>__raft_send_requestvote</code></div>
+      <div class="path-arrow" aria-hidden="true"><span class="right">→</span><span class="down">↓</span></div>
+      <div class="path-box is-os"><strong>운영체제</strong><code>uv_try_write</code>로 TCP에 바이트 전송</div>
+    </div>
+  </div>
+  <div class="path-row">
+    <span class="path-label">우리 · Wasm을 Maude에서 실행</span>
+    <div class="path-steps">
+      <div class="path-box is-wasm"><strong><code>raft_server.c</code></strong>투표 요청을 만들고 콜백 호출</div>
+      <div class="path-arrow" aria-hidden="true"><span class="right">→</span><span class="down">↓</span></div>
+      <div class="path-box is-wasm"><strong><code>willemt-log.c</code></strong><code>cb_send_rv</code> → <code>env_net_begin</code>, <code>env_net_words</code></div>
+      <div class="path-arrow" aria-hidden="true"><span class="right">→</span><span class="down">↓</span></div>
+      <div class="path-box is-maude"><strong><code>host.maude</code></strong>서버 1의 <code>OUT</code> 목록에 메시지를 적음</div>
+    </div>
+  </div>
+</figure>
+
+<p>두 줄 모두 앞의 두 칸은 C 코드입니다. 아래 줄에서는 이 두 칸이 <code>.wasm</code>과 <code>.term</code> 안에 들어 있습니다. 다른 것은 세 번째 칸입니다.</p>
+<ul>
+  <li><strong>ticketd</strong>에서는 운영체제가 실제로 네트워크에 바이트를 보냅니다.</li>
+  <li><strong>Wasm 모듈</strong>에는 이 일을 하는 코드가 없습니다. <code>env.net_begin</code>이라는 <strong>이름</strong>만 import 목록에 남습니다. <code>wasm2maude</code>가 만든 <code>.term</code>에도 이름만 있습니다.</li>
+</ul>
+<p>그래서 Maude가 실행 중에 <code>env.net_begin</code> 호출을 만나면, 결과를 정해 줄 식이 따로 필요합니다. 그 식을 모아 둔 파일이 <code>host.maude</code>입니다.</p>
+
+<h3 id="why-not-os">왜 운영체제에 그냥 넘기지 않나요?</h3>
+<p>운영체제에 넘기면 메시지가 <strong>실제로 한 번</strong> 전송되고, 도착 순서도 그 한 번의 실행에서 정해집니다. 모델 체킹은 가능한 순서를 <strong>모두</strong> 봐야 합니다. 그래서 <code>host.maude</code>는 메시지를 보내지 않고 <code>OUT</code>에 <strong>적어 두기만</strong> 합니다. 언제 전송할지, 버릴지는 <code>net.maude</code>의 rule이 경우를 나눠 모두 탐색합니다.</p>
+<p>예: 서버 1과 서버 2가 각각 서버 3에 메시지 <code>A</code>, <code>B</code>를 보낸 상황입니다.</p>
+<figure class="path-fig" aria-labelledby="os-title">
+  <figcaption id="os-title">메시지 두 개를 받는 순서</figcaption>
+  <div class="path-row">
+    <span class="path-label">운영체제에 넘기면 · 실행 한 번에 결과 하나</span>
+    <div class="path-steps">
+      <div class="path-box is-wasm"><strong>서버 1, 2</strong><code>A</code>, <code>B</code>를 서버 3에 보냄</div>
+      <div class="path-arrow" aria-hidden="true"><span class="right">→</span><span class="down">↓</span></div>
+      <div class="path-box is-os"><strong>운영체제 · TCP</strong>실제로 바로 전송</div>
+      <div class="path-arrow" aria-hidden="true"><span class="right">→</span><span class="down">↓</span></div>
+      <div class="path-box is-wasm"><strong>서버 3</strong><code>A</code> → <code>B</code><br>(이번 실행에서 정해진 순서 하나)</div>
+    </div>
+  </div>
+  <div class="path-row">
+    <span class="path-label">Maude · 가능한 순서를 모두</span>
+    <div class="path-steps">
+      <div class="path-box is-wasm"><strong>서버 1, 2</strong><code>A</code>, <code>B</code>를 서버 3에 보냄</div>
+      <div class="path-arrow" aria-hidden="true"><span class="right">→</span><span class="down">↓</span></div>
+      <div class="path-box is-maude"><strong><code>host.maude</code></strong>각 서버의 <code>OUT</code>에 적기만 함<br>→ 네트워크에 <code>msg</code>로 남음</div>
+      <div class="path-arrow" aria-hidden="true"><span class="right">→</span><span class="down">↓</span></div>
+      <div class="path-box is-maude"><strong><code>net.maude</code> rule</strong><span class="branch-box"><span><code>A</code> → <code>B</code> 순서로 전송</span><span><code>B</code> → <code>A</code> 순서로 전송</span><span><code>A</code> 유실 (<code>drop</code>)</span><span><code>A</code> 두 번 (<code>dup</code>)</span><span>그 사이에 <code>tick</code>, 클라이언트 요청 …</span></span></div>
+    </div>
+  </div>
+</figure>
+<p>Maude는 이 갈래를 <strong>모두</strong> 따라가며 어느 하나에서라도 버그 상태에 닿는지 찾습니다. 운영체제에 넘기면 위 줄처럼 한 갈래만 보게 됩니다. 유실·중복은 <code>run.py</code>의 <code>--drops</code>, <code>--dups</code>로 정한 횟수까지만 고릅니다.</p>
+
+<h3 id="import-list">import 10개</h3>
+<p><code>willemt-wasi-fix.wasm</code>의 import 목록입니다. 시그니처는 Wasm 타입이고, 포인터(<code>*</code>)는 Wasm 메모리 주소(i32)입니다. 회색 줄은 짧은 풀이입니다.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">import · 시그니처</th><th scope="col">의미</th><th scope="col"><code>host.maude</code> 모델</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><code>env.net_begin</code><span class="sig">(to: i32)</span></th><td>목적지가 <code>to</code>인 메시지를 새로 시작<span class="easy">메시지 하나를 열기만 하고, 내용은 아직 없음</span></td><td><code>OUT</code> 끝에 <code>{TO to ; A nil}</code> 추가</td></tr>
+    <tr><th scope="row"><code>env.net_words</code><span class="sig">(n, w0, …, w7: i32)</span></th><td>마지막으로 시작한 메시지에 앞의 <code>n</code>개 word를 덧붙임<span class="easy">메시지 내용을 숫자 8개씩 나눠 보냄. 남는 칸은 0</span></td><td><code>OUT</code> 마지막 메시지의 <code>A</code>에 <code>w0..w(n-1)</code> 추가</td></tr>
+    <tr><th scope="row"><code>env.persist_vote</code><span class="sig">(node: i32) → i32</span></th><td><code>votedFor</code>를 stable storage에 기록<span class="easy">“이번 term에 누구에게 투표했는지” 디스크에 저장</span></td><td><code>VOTE</code> 갱신, <code>0</code>(성공) 반환</td></tr>
+    <tr><th scope="row"><code>env.persist_term</code><span class="sig">(term, vote: i32) → i32</span></th><td><code>currentTerm</code>과 <code>votedFor</code>를 stable storage에 기록<span class="easy">term이 바뀔 때 term과 투표 대상을 함께 저장</span></td><td><code>TERM</code>, <code>VOTE</code> 갱신, <code>0</code> 반환</td></tr>
+    <tr><th scope="row"><code>env.obs</code><span class="sig">(kind, value: i32)</span></th><td>성질 검사용 관찰 값을 내보냄 (하네스 전용, Raft 동작에는 영향 없음)<span class="easy">검사할 내부 값을 Maude가 읽을 수 있게 꺼내 둠</span></td><td><code>O&lt;kind&gt;</code>에 덮어씀</td></tr>
+    <tr><th scope="row"><code>env.shutdown</code><span class="sig">(code: i32)</span></th><td>라이브러리가 <code>RAFT_ERR_SHUTDOWN</code>을 반환함 → 프로세스 종료<span class="easy">이 서버는 여기서 멈춰야 함</span></td><td><code>hostStop</code> → <code>trapped(I, "RAFT_ERR_SHUTDOWN")</code>. 이미 보낸 메시지는 유지</td></tr>
+    <tr><th scope="row"><code>wasi_snapshot_preview1.clock_time_get</code><span class="sig">(id: i32, precision: i64, *time: i32) → errno</span></th><td>현재 시각(ns, u64)을 <code>*time</code>에 씀. <code>time(NULL)</code>이 호출<span class="easy">지금 시각을 읽음. 여기서는 난수 시드에만 쓰임</span></td><td><code>CLOCK</code> × 10⁹을 8바이트 LE로 메모리에 씀</td></tr>
+    <tr><th scope="row"><code>wasi_snapshot_preview1.fd_write</code><span class="sig">(fd, *iovs, iovs_len, *nwritten: i32) → errno</span></th><td><code>iovs</code>가 가리키는 바이트들을 <code>fd</code>에 씀. <code>assert</code> 실패 메시지 출력에 쓰임<span class="easy">화면(표준 출력·오류)에 글자를 찍음</span></td><td><code>fd</code> 1, 2만: 글자를 <code>FDOUT</code>에 붙이고 길이를 <code>*nwritten</code>에 씀</td></tr>
+    <tr><th scope="row"><code>wasi_snapshot_preview1.fd_seek</code><span class="sig">(fd: i32, offset: i64, whence: i32, *newoffset: i32) → errno</span></th><td>파일 오프셋 이동<span class="easy">파일 읽기·쓰기 위치를 옮김</span></td><td>모델 없음 → <code>trapped(I, "unsupported …")</code></td></tr>
+    <tr><th scope="row"><code>wasi_snapshot_preview1.fd_close</code><span class="sig">(fd: i32) → errno</span></th><td>파일 디스크립터 닫기<span class="easy">열린 파일을 닫음</span></td><td>모델 없음 → <code>trapped(I, "unsupported …")</code></td></tr>
+  </tbody>
+</table>
+</div>
+<p><code>env.*</code> 6개는 우리 하네스 <code>willemt-log.c</code>가 선언한 import이고, <code>wasi_snapshot_preview1.*</code> 4개는 <code>wasi-libc</code>가 부르는 표준 WASI import입니다. 각각은 아래 3–8절에서 하나씩 봅니다.</p>
+
+<h3 id="why-wasi"><code>wasi-libc</code> 함수인데 왜 여기에 있나요?</h3>
+<p><code>time</code>, <code>assert</code>, <code>printf</code> 같은 <code>wasi-libc</code> 함수의 C 코드는 <code>.wasm</code> <strong>안에</strong> 함께 컴파일되어 있습니다. 하지만 <code>wasi-libc</code>도 시계를 읽거나 글자를 출력하는 일은 스스로 못 합니다. 맨 아래에서 <code>wasi_snapshot_preview1.*</code> import를 부르고, 이 import의 몸통은 <code>.wasm</code> <strong>밖</strong>에 있습니다.</p>
+<figure class="path-fig" aria-labelledby="wasi-title">
+  <figcaption id="wasi-title"><code>srand(time(NULL))</code>이 시계를 읽는 길</figcaption>
+  <div class="path-row">
+    <div class="path-steps">
+      <div class="path-box is-wasm"><strong><code>.wasm</code> 안 · 하네스</strong><code>srand(time(NULL))</code></div>
+      <div class="path-arrow" aria-hidden="true"><span class="right">→</span><span class="down">↓</span></div>
+      <div class="path-box is-wasm"><strong><code>.wasm</code> 안 · <code>wasi-libc</code></strong><code>time()</code> → <code>__wasi_clock_time_get</code></div>
+      <div class="path-arrow" aria-hidden="true"><span class="right">→</span><span class="down">↓</span></div>
+      <div class="path-box is-maude"><strong><code>.wasm</code> 밖 · import</strong><code>clock_time_get</code><br>wasmtime이면 런타임이, 우리는 <code>host.maude</code>가 구현</div>
+    </div>
+  </div>
+</figure>
+<p>wasmtime 같은 런타임으로 실행하면 런타임이 이 4개를 운영체제 호출로 구현합니다. 우리는 런타임 대신 Maude가 Wasm을 실행하므로, 이 4개도 <code>env.*</code>와 똑같이 <code>host.maude</code>가 구현해야 합니다.</p>
+
+<h2 id="shape">2. Maude 식 한 줄을 읽는 법</h2>
+<p>모든 import는 같은 모양으로 적혀 있습니다.</p>
+<pre><code>eq hostCall("import 이름", 인자들, R, 메모리)
+ = hostReturn(바뀐 R, 바뀐 메모리, 반환값) .</code></pre>
+<ul>
+  <li><strong><code>R</code></strong>은 서버 하나가 가진 기록입니다. Wasm 메모리 바깥, 즉 <strong>운영체제 쪽 상태</strong>를 Maude에 적어 둔 것입니다.</li>
+  <li><strong>메모리</strong>는 그 서버의 Wasm 메모리입니다. 결과를 포인터로 돌려주는 WASI 함수는 여기에 씁니다.</li>
+  <li><strong>반환값</strong>은 C 함수의 반환값입니다. <code>void</code>이면 <code>nil</code>, <code>int</code>이면 <code>i32(0)</code>처럼 적습니다.</li>
+  <li>서버를 멈출 때는 <code>hostReturn</code> 대신 <code>hostStop("이유")</code>, 모델이 없을 때는 <code>hostUnsupported("이유")</code>가 결과입니다.</li>
+</ul>
+<p>Wasm 실행이 import 호출에 도착하면 <code>driver.maude</code>의 <code>[host-call]</code> rule이 이름과 인자를 꺼내 <code>hostCall</code>을 계산하고, 결과를 Wasm 실행에 다시 넣습니다. <code>host.maude</code>는 <code>hostCall</code>의 각 경우만 적습니다.</p>
+<p><code>R</code>의 칸은 다음과 같습니다(<a href="#m19">19–22줄</a> <code>fresh</code>). 서버마다 하나씩 있습니다.</p>
+<pre class="state-box"><code>SELF   서버 번호
+OUT    이번 함수 호출에서 보낸 메시지 목록
+SENTC  이전 호출까지 보낸 메시지 수
+VOTE   저장한 투표 대상      TERM  저장한 term
+O1–O4  검사용 관찰 값
+CLOCK  시계(초)              FDOUT 출력한 글자</code></pre>
+
+<div class="callout key">
+  <span class="callout-title">3–8절을 읽는 법</span>
+  <p>각 절은 같은 순서입니다.</p>
+  <ol>
+    <li><strong>요구사항</strong>: 이 import가 해야 하는 일. <code>env.*</code>는 willemt/raft가 정했고(<a href="https://github.com/tangruize/willemt-raft/blob/9d03b4805e9d606b34ccfcd6349838145e841684/include/raft.h"><code>include/raft.h</code></a>, fix 버전 <a href="https://github.com/tangruize/willemt-raft/commit/9d03b4805e9d606b34ccfcd6349838145e841684"><code>9d03b48</code></a>), WASI 함수는 <a href="https://github.com/WebAssembly/WASI/blob/wasi-0.1/preview1/docs.md">WASI 명세</a>가 정했습니다.</li>
+    <li><strong>Maude 구현</strong>: <code>host.maude</code>의 식</li>
+    <li><strong>요구사항을 지키나?</strong></li>
+  </ol>
+  <p>실제 프로그램 ticketd의 구현은 각 절 끝에 접어 두었습니다. 참고용입니다.</p>
+</div>
+
+<h2 id="net">3. <code>net_begin</code>, <code>net_words</code> · 메시지 보내기</h2>
+<div class="import-pair">
+  <section class="contract">
+    <h4>요구사항</h4>
+    <ul>
+      <li>메시지를 상대 서버에 보내고, 성공하면 <code>0</code>을 돌려준다.</li>
+      <li>도착은 보장하지 않아도 된다. Raft는 메시지가 사라지거나, 두 번 오거나, 순서가 바뀌어도 동작하도록 만들어졌다.</li>
+    </ul>
+    <p><small>원문: <a href="https://github.com/tangruize/willemt-raft/blob/9d03b4805e9d606b34ccfcd6349838145e841684/include/raft.h#L208-L220"><code>raft.h</code> 208줄</a> <q>@return 0 on success</q></small></p>
+    <p style="margin-top:.5rem">하네스 <code>cb_send_rv</code>가 이 일을 맡아, 메시지를 숫자 목록으로 바꿔 <code>env.net_begin</code>, <code>env.net_words</code>로 넘기고 <code>0</code>을 돌려줍니다(<a href="willemt-log.html#c79"><code>willemt-log.c</code> 79줄</a>).</p>
+  </section>
+  <section class="is-maude">
+    <h4>Maude 구현 · <code>host.maude</code> <a href="#m29">29–39줄</a></h4>
+    <pre><code>eq hostCall("net_begin", CONST(I32, # H-T), H-R, H-M)
+ = hostReturn(rPut(H-R, 'OUT,
+     rGet(H-R, 'OUT) {field('TO, # H-T) ; field('A, nil)}),
+   H-M, nil) .
+eq hostCall("net_words", CONST(I32, # H-N) H-VL, H-R, H-M)
+ = hostReturn(rPut(H-R, 'OUT,
+     appendLast(rGet(H-R, 'OUT), first(H-N, nats(H-VL)))),
+   H-M, nil) .</code></pre>
+    <p><code>net_begin</code>은 <code>OUT</code> 끝에 빈 메시지를 붙이고, <code>net_words</code>는 앞의 <code>n</code>개 숫자를 그 메시지에 붙입니다.</p>
+  </section>
+</div>
+<p>예: 서버 1이 term 3에서 서버 2에 투표를 요청하면 <code>OUT</code>은 이렇게 바뀝니다.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">호출</th><th scope="col">서버 1의 <code>OUT</code></th></tr></thead>
+  <tbody>
+    <tr><th scope="row">시작</th><td><code>nil</code></td></tr>
+    <tr><th scope="row"><code>net_begin(2)</code></th><td><code>{TO 2 ; A nil}</code></td></tr>
+    <tr><th scope="row"><code>net_words(5, 1,3,1,0,0, 0,0,0)</code></th><td><code>{TO 2 ; A 1 3 1 0 0}</code></td></tr>
+  </tbody>
+</table>
+</div>
+<p>다섯 숫자는 차례로 메시지 종류(1 = 투표 요청), term, 후보, 마지막 로그 index, 마지막 로그 term입니다. 뒤의 <code>0,0,0</code>은 인자 8개를 채우려고 넣은 값이라 버립니다. 호출이 끝나면 <code>net.maude</code>가 이 메시지를 네트워크로 옮기고, 언제 전송할지 정합니다. 한 단계씩 보려면 <a href="net-begin.html">예제 따라가기: 투표 요청 한 번 왕복</a>를 보세요.</p>
+<p><strong>요구사항을 지키나?</strong> 네. 보내기는 항상 성공해서 <code>0</code>을 돌려주고, 사라짐·중복·순서 바뀜은 <code>net.maude</code>가 만듭니다.</p>
+
+<details>
+  <summary>참고 · ticketd는 이렇게 구현했습니다</summary>
+<div class="import-pair"><section>
+    <h4>ticketd · <code>src/main.c</code></h4>
+    <pre><code>static int __raft_send_requestvote(...)
+{
+    ...
+    msg.type = MSG_REQUESTVOTE,
+    msg.rv = *m;
+    __peer_msg_send(conn->stream, ...);
+}
+static void __peer_msg_send(...)
+{
+    __peer_msg_serialize(tn, buf, data);
+    int e = uv_try_write(s, buf, 1);
+    ...
+}</code></pre>
+    <p>메시지를 바이트로 바꾼 뒤 TCP 연결에 씁니다.</p>
+  </section></div>
+<p>연결이 없으면 보내지 않고 그냥 <code>0</code>을 돌려줍니다. Raft는 보냈다고 알지만 메시지는 사라진 것입니다. Maude에서 같은 일은 “<code>OUT</code>에 적은 뒤 <code>drop</code>이나 <code>partition</code>으로 사라짐”으로 나옵니다. 다만 Maude에서는 <code>--drops</code>, <code>--partitions</code>로 정한 횟수까지만 일어납니다.</p>
+</details>
+
+<h2 id="persist">4. <code>persist_vote</code>, <code>persist_term</code> · 디스크에 저장하기</h2>
+<p>Raft 서버는 누구에게 투표했는지와 현재 term을 디스크에 저장해야 합니다. 서버가 꺼졌다 켜져도 이 값을 기억해야, 같은 term에 두 번 투표하지 않기 때문입니다.</p>
+<div class="import-pair">
+  <section class="contract">
+    <h4>요구사항</h4>
+    <ul>
+      <li><code>persist_vote</code>: 투표 대상을 디스크에 저장한다.</li>
+      <li><code>persist_term</code>: term과 투표 대상을 <strong>한꺼번에</strong> 저장한다. 하나만 저장된 상태가 있으면 안 된다.</li>
+      <li>성공하면 <code>0</code>을 돌려준다.</li>
+    </ul>
+    <p><small>원문: <a href="https://github.com/tangruize/willemt-raft/blob/9d03b4805e9d606b34ccfcd6349838145e841684/include/raft.h#L286-L312"><code>raft.h</code> 286–312줄</a> <q>MUST flush the change to disk</q>, <q>flush … to disk atomically</q></small></p>
+  </section>
+  <section class="is-maude">
+    <h4>Maude 구현 · <code>host.maude</code> <a href="#m41">41–44줄</a></h4>
+    <pre><code>eq hostCall("persist_vote", CONST(I32, # H-X), H-R, H-M)
+ = hostReturn(rPut(H-R, 'VOTE, # H-X), H-M, i32(0)) .
+eq hostCall("persist_term",
+            CONST(I32, # H-X) CONST(I32, # H-Y), H-R, H-M)
+ = hostReturn(rPut(rPut(H-R, 'TERM, # H-X), 'VOTE, # H-Y),
+              H-M, i32(0)) .</code></pre>
+    <p>서버 기록의 <code>VOTE</code>, <code>TERM</code> 칸에 적고 항상 <code>0</code>을 돌려줍니다.</p>
+  </section>
+</div>
+<p>예: 서버 2가 서버 1의 term 3 투표 요청을 받으면, 먼저 term을 3으로 올리며 <code>persist_term</code>을 부르고(<code>TERM</code> → 3, 투표는 “아직 없음”), 투표를 정하면 <code>persist_vote(1)</code>을 부릅니다(<code>VOTE</code> → 1). C 쪽 호출은 <a href="willemt-log.html#c110"><code>willemt-log.c</code> 110–111줄</a>입니다.</p>
+<p><strong>요구사항을 지키나?</strong> 네. <code>persist_term</code>은 식 하나에서 두 칸을 함께 바꾸므로 “한꺼번에”를 지킵니다. 저장은 항상 성공합니다.</p>
+<div class="callout warn">
+  <span class="callout-title">지금은 저장만 하고 다시 읽지 않습니다</span>
+  <p>저장한 값은 서버가 재시작할 때 읽어야 쓸모가 있습니다. 지금 모델에는 서버 재시작이 없어서 <code>VOTE</code>와 <code>TERM</code>은 적히기만 합니다. 디스크 오류도 만들지 않습니다.</p>
+</div>
+
+<details>
+  <summary>참고 · ticketd는 이렇게 구현했습니다</summary>
+<div class="import-pair"><section>
+    <h4>ticketd · <code>src/main.c</code></h4>
+    <pre><code>static int __raft_persist_term(..., const int current_term)
+{
+    return mdb_puts_int_commit(sv->db_env, sv->state,
+                               "term", current_term);
+}
+static int __raft_persist_vote(..., const int voted_for)
+{
+    return mdb_puts_int_commit(sv->db_env, sv->state,
+                               "voted_for", voted_for);
+}</code></pre>
+    <p>LMDB 데이터베이스에 씁니다. ticketd는 더 오래된 willemt를 써서 <code>persist_term</code>의 인자가 하나뿐입니다.</p>
+  </section></div>
+</details>
+
+<h2 id="obs">5. <code>obs</code> · 검사할 값 내보내기</h2>
+<p>Maude는 Wasm 메모리를 바이트로만 봐서, Raft 내부 값(예: commit index)이 어디 있는지 모릅니다. 그래서 C 코드가 값을 꺼내 Maude에 넘겨 줍니다. 이 import는 Raft가 요구한 것이 아니라 <strong>검사를 위해 우리가 넣은 것</strong>입니다.</p>
+<div class="import-pair">
+  <section>
+    <h4>요구사항 · 우리 하네스가 정함</h4>
+    <p>함수 호출이 끝날 때마다 <code>report</code>가 값 4개를 넘깁니다(<a href="willemt-log.html#c56"><code>willemt-log.c</code> 56–66줄</a>).</p>
+    <pre><code>env_obs(1, raft_get_current_idx(r));
+env_obs(2, raft_get_commit_idx(r));
+env_obs(3, raft_get_log_count(r));
+if (t &lt; max_term)
+    env_obs(4, 1);</code></pre>
+  </section>
+  <section class="is-maude">
+    <h4>Maude 구현 · <code>host.maude</code> <a href="#m46">46–50줄</a></h4>
+    <pre><code>eq hostCall("obs", CONST(I32, # 1) CONST(I32, # H-Y), H-R, H-M)
+ = hostReturn(rPut(H-R, 'O1, # H-Y), H-M, nil) .
+--- 2, 3, 4도 같은 모양: 'O2, 'O3, 'O4</code></pre>
+    <p>받은 값을 <code>O1</code>–<code>O4</code> 칸에 덮어씁니다.</p>
+  </section>
+</div>
+<p>예: 서버 1이 1번 항목을 커밋하면 <code>O2</code>가 <code>0</code> → <code>1</code>이 됩니다. 검사 조건 <code>obsOf(1, S, 'O2) == 1</code>은 이 칸을 읽어 “서버 1이 1번 항목까지 커밋했다”를 확인합니다. 값을 읽기만 하므로 Raft 동작은 바뀌지 않습니다.</p>
+
+<h2 id="shutdown">6. <code>shutdown</code> · 서버 멈추기</h2>
+<p>Raft 라이브러리는 서버가 더 이상 돌면 안 되는 상황을 발견하면 <code>RAFT_ERR_SHUTDOWN</code>을 돌려줍니다. 예를 들어 이미 커밋한 항목과 충돌하는 메시지를 받았을 때, 또는 자기가 클러스터에서 빠지는 중일 때입니다. 그래서 shutdown이 곧 버그라는 뜻은 아닙니다.</p>
+<div class="import-pair">
+  <section>
+    <h4>요구사항</h4>
+    <ul>
+      <li>라이브러리가 <code>RAFT_ERR_SHUTDOWN</code>을 돌려주면 그 서버는 <strong>반드시 멈춰야</strong> 한다.</li>
+    </ul>
+    <p><small>원문: <a href="https://github.com/tangruize/willemt-raft/blob/9d03b4805e9d606b34ccfcd6349838145e841684/include/raft.h#L506-L512"><code>raft.h</code> 506줄</a> <q>RAFT_ERR_SHUTDOWN when server MUST shutdown</q></small></p>
+    <p style="margin-top:.5rem">하네스 <code>done</code>이 이 값을 보면 <code>env_shutdown</code>을 부릅니다.</p>
+    <pre><code>if (rc == RAFT_ERR_SHUTDOWN)
+    env_shutdown(rc);</code></pre>
+  </section>
+  <section class="is-maude">
+    <h4>Maude 구현 · <code>host.maude</code> <a href="#m52">52–54줄</a></h4>
+    <pre><code>eq hostCall("shutdown", CONST(I32, # H-X), H-R, H-M)
+ = hostStop("RAFT_ERR_SHUTDOWN") .</code></pre>
+    <p>함수 호출이 그 자리에서 끝나고, 그 서버는 <code>trapped(I, "RAFT_ERR_SHUTDOWN")</code>이 됩니다.</p>
+  </section>
+</div>
+<p>예: 서버 2가 멈추면 네트워크 상태가 이렇게 바뀝니다.</p>
+<pre><code>전: node(1, …) &amp; node(2, …) &amp; node(3, …)
+후: node(1, …) &amp; trapped(2, "RAFT_ERR_SHUTDOWN") &amp; node(3, …) &amp; msg(2, 3, …)</code></pre>
+<p>서버 2에는 더 이상 아무 일도 일어나지 않습니다. 멈추기 직전에 보낸 <code>msg(2, 3, …)</code>는 남아서 서버 3이 받을 수 있습니다. 실제 프로세스도 이미 보낸 메시지는 되돌릴 수 없기 때문입니다.</p>
+<p><strong>요구사항을 지키나?</strong> 네. bug·fix 빌드 모두에서 실행으로 확인했습니다(<code>raft/willemt/logs/shutdown-fix.log</code>, <code>shutdown-bug.log</code>).</p>
+
+<details>
+  <summary>참고 · ticketd는 이렇게 구현했습니다</summary>
+<pre><code>raft_periodic(sv->raft, PERIOD_MSEC);</code></pre>
+<p>ticketd는 반환값을 보지 않아서 이 요구사항을 따르지 않습니다.</p>
+</details>
+
+<h2 id="clock">7. <code>clock_time_get</code> · 시계 읽기</h2>
+<p>하네스 <code>init</code>은 <code>srand(time(NULL))</code>로 난수 시드를 정합니다(<a href="willemt-log.html#c139"><code>willemt-log.c</code> 139줄</a>). Raft는 이 난수로 선거 시간 제한을 서버마다 다르게 정합니다. <code>time</code>은 <code>wasi-libc</code> 안에 있고, 결국 WASI 함수 <code>clock_time_get</code>을 부릅니다.</p>
+<div class="import-pair">
+  <section class="contract">
+    <h4>요구사항 · WASI 명세</h4>
+    <ul>
+      <li>지금 시각을 나노초 단위로 돌려준다.</li>
+      <li>결과는 세 번째 인자가 가리키는 메모리 주소에 8바이트로 쓴다.</li>
+      <li>시각이 <strong>얼마</strong>여야 하는지는 정하지 않는다.</li>
+    </ul>
+    <p><small>원문: <a href="https://github.com/WebAssembly/WASI/blob/wasi-0.1/preview1/docs.md#clock_time_get">WASI preview1</a> <q>Return the time value of a clock</q></small></p>
+  </section>
+  <section class="is-maude">
+    <h4>Maude 구현 · <code>host.maude</code> <a href="#m56">56–59줄</a></h4>
+    <pre><code>ceq hostCall("clock_time_get",
+      CONST(I32, # H-X) CONST(I64, # H-Y) CONST(I32, # H-P), H-R, H-M)
+ = hostReturn(H-R,
+     array-write(H-M, H-P, 8,
+       leBytes(rNum(H-R, 'CLOCK) * 1000000000, 8)),
+     i32(0))
+ if H-P + 8 &lt;= array-size(H-M) .</code></pre>
+    <p>서버 기록의 <code>CLOCK</code>(초)을 나노초로 바꿔 메모리 주소 <code>H-P</code>에 씁니다.</p>
+  </section>
+</div>
+<p>예: 서버 2의 <code>CLOCK</code>이 <code>2</code>이면 <code>2 × 10⁹</code>을 8바이트 <code>00 94 35 77 00 00 00 00</code>으로 씁니다. <code>time</code>은 이를 초로 바꿔 <code>2</code>를 돌려주고, <code>srand(2)</code>가 됩니다.</p>
+<p><strong>요구사항을 지키나?</strong> 형식은 지킵니다. 다만 시각을 서버마다 하나로 고정했으므로, 다른 시각에서만 나는 동작은 탐색하지 않습니다.</p>
+<div class="callout warn">
+  <span class="callout-title">시계는 서버마다 고정한 값입니다</span>
+  <p><code>CLOCK</code>은 실행할 때 <code>run.py --clock 1,2,3</code>처럼 서버마다 정하고, 탐색 중에는 바뀌지 않습니다. 이 값을 어떻게 고를지는 아직 정하지 않았습니다.</p>
+</div>
+
+<details>
+  <summary>참고 · 실제로 실행하면</summary>
+<p>ticketd를 직접 실행하면 <code>time(NULL)</code>이 운영체제 시계를 읽습니다. 같은 Wasm을 wasmtime 같은 런타임에서 실행하면 런타임이 운영체제 시계를 읽어 줍니다.</p>
+</details>
+
+<h2 id="fd">8. <code>fd_write</code>, <code>fd_seek</code>, <code>fd_close</code> · 출력</h2>
+<p>Raft 코드에는 <code>assert</code>가 있습니다(예: <code>raft_log.c</code> 175줄). <code>assert</code>가 실패하면 <code>wasi-libc</code>가 오류 문장을 출력하고 프로그램을 멈춥니다(<code>abort</code>). 이 출력에 쓰는 함수가 <code>fd_write</code>입니다.</p>
+<div class="import-pair">
+  <section class="contract">
+    <h4>요구사항 · WASI 명세</h4>
+    <ul>
+      <li>메모리에 있는 글자들을 출력한다. <code>fd</code> 1은 표준 출력, 2는 표준 오류.</li>
+      <li>글자가 어디 있는지는 <code>iovs</code>가 알려 준다. 8바이트 칸마다 (글자 주소, 길이).</li>
+      <li>출력한 바이트 수를 <code>*nwritten</code> 주소에 쓴다.</li>
+    </ul>
+    <p><small>원문: <a href="https://github.com/WebAssembly/WASI/blob/wasi-0.1/preview1/docs.md#fd_write">WASI preview1</a> <q>Write to a file descriptor</q></small></p>
+  </section>
+  <section class="is-maude">
+    <h4>Maude 구현 · <code>host.maude</code> <a href="#m61">61–77줄</a></h4>
+    <pre><code>ceq hostCall("fd_write", CONST(I32, # H-T) CONST(I32, # H-P)
+                         CONST(I32, # H-L) CONST(I32, # H-X), H-R, H-M)
+ = hostReturn(rPut(H-R, 'FDOUT,
+       # (rStr(H-R, 'FDOUT) + iovText(H-M, H-P, H-L))),
+     array-write(H-M, H-X, 4,
+       leBytes(iovLen(H-M, H-P, H-L), 4)),
+     i32(0))
+ if (H-T == 1 or H-T == 2) /\ ... .</code></pre>
+    <p>화면에 찍는 대신 글자를 <code>FDOUT</code> 칸에 붙이고, 길이를 <code>*nwritten</code>에 씁니다.</p>
+  </section>
+</div>
+<p>예: <code>raft_log.c</code> 175줄 <code>assert</code>가 실패하면 서버 기록의 <code>FDOUT</code>에 <code>Assertion failed: 0 &lt;= idx - 1 (src/raft_log.c: log_get_from_idx: 175)</code>가 남고, 서버는 <code>trapped(I, "Wasm trap")</code>이 됩니다. 반례에서 어떤 <code>assert</code>가 실패했는지 이 칸으로 알 수 있습니다.</p>
+<p><strong>요구사항을 지키나?</strong> fd 1, 2는 지킵니다. 출력 실패는 만들지 않습니다.</p>
+<p><code>fd_seek</code>(파일 위치 옮기기)와 <code>fd_close</code>(파일 닫기)는 <code>wasi-libc</code>의 입출력 코드와 함께 import 목록에 들어왔지만, 모델이 없습니다. 만약 불리면 마지막 식(<a href="#m79">79–81줄</a>)에 걸려 그 서버가 <code>trapped(I, "unsupported …")</code>이 됩니다. 조용히 넘어가지 않으므로, 불린 적이 있으면 결과에 드러납니다.</p>
+
+<h2 id="assumptions">9. 정리: 손으로 정한 가정</h2>
+<p>import 모델은 사람이 쓴 부분이라, 실제 운영체제와 다른 점을 밝혀야 합니다.</p>
+<div class="table-wrap">
+<table>
+  <thead><tr><th scope="col">import</th><th scope="col">Maude 모델의 가정</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><code>net_*</code></th><td>보내기는 항상 성공합니다. 지연·순서 바뀜은 <code>net.maude</code>가 모두 탐색하고, 유실·중복·분리는 정한 횟수(<code>--drops</code>, <code>--dups</code>, <code>--partitions</code>)까지 만듭니다.</td></tr>
+    <tr><th scope="row"><code>persist_*</code></th><td>저장은 항상 성공합니다. 재시작이 없어 저장한 값을 다시 읽지 않습니다.</td></tr>
+    <tr><th scope="row"><code>obs</code></th><td>검사용입니다. 라이브러리 동작에는 영향이 없습니다.</td></tr>
+    <tr><th scope="row"><code>shutdown</code></th><td>그 서버는 영원히 멈춥니다. 그 전에 보낸 메시지는 남습니다.</td></tr>
+    <tr><th scope="row"><code>clock_time_get</code></th><td>서버마다 정한 시각 하나만 돌려줍니다.</td></tr>
+    <tr><th scope="row"><code>fd_write</code></th><td>표준 출력과 표준 오류만, 모두 쓴 것으로 처리합니다.</td></tr>
+    <tr><th scope="row"><code>fd_seek</code>, <code>fd_close</code></th><td>모델 없음. 호출되면 그 서버가 멈추고 결과에 표시됩니다.</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="source">전체 원본 코드</h2>
+<p><code>modelchecking/raft/willemt/host.maude</code> 전체(82줄)입니다. 해당 줄을 보고 싶을 때 구간을 펼칠 수 있습니다.</p>
+<details class="full-source">
+  <summary><code>host.maude</code> 원본 펼치기</summary>
+  <details class="code-lesson"><summary>1–27줄 · 서버 기록과 도우미 함수</summary>
+<pre><code><span class="line"><span class="num" aria-hidden="true">1</span><span class="source" id="m1">--- The imports of the willemt/raft module (harness/willemt-log.c linked with wasi-libc), one</span></span><span class="line"><span class="num" aria-hidden="true">2</span><span class="source" id="m2">--- equation of hostCall per import. All arguments are i32 (wasm32: int and long are 32 bits)</span></span><span class="line"><span class="num" aria-hidden="true">3</span><span class="source" id="m3">--- except clock_time_get's precision, an i64.</span></span><span class="line"><span class="num" aria-hidden="true">4</span><span class="source" id="m4">---</span></span><span class="line"><span class="num" aria-hidden="true">5</span><span class="source" id="m5">--- Host record of one server:</span></span><span class="line"><span class="num" aria-hidden="true">6</span><span class="source" id="m6">---   SELF   node id                 OUT    messages sent during the current call, in order</span></span><span class="line"><span class="num" aria-hidden="true">7</span><span class="source" id="m7">---   SENTC  messages sent before    VOTE / TERM  the persisted vote and term</span></span><span class="line"><span class="num" aria-hidden="true">8</span><span class="source" id="m8">---   O1-O4  observations (obs)      CLOCK  wall clock in seconds    FDOUT  text written to fd 1/2</span></span><span class="line"><span class="num" aria-hidden="true">9</span><span class="source" id="m9">--- A message is {TO node ; A words}; the network (net.maude) moves OUT into the soup after the</span></span><span class="line"><span class="num" aria-hidden="true">10</span><span class="source" id="m10">--- call ends.</span></span><span class="line"><span class="num" aria-hidden="true">11</span><span class="source" id="m11"></span></span><span class="line"><span class="num" aria-hidden="true">12</span><span class="source" id="m12">load driver.maude</span></span><span class="line"><span class="num" aria-hidden="true">13</span><span class="source" id="m13"></span></span><span class="line"><span class="num" aria-hidden="true">14</span><span class="source" id="m14">mod WILLEMT-HOST is</span></span><span class="line"><span class="num" aria-hidden="true">15</span><span class="source" id="m15">  protecting WASM-HOST .</span></span><span class="line"><span class="num" aria-hidden="true">16</span><span class="source" id="m16">  var H-R : Record . var H-M : SpectecTerminal . vars H-N H-T H-X H-Y H-P H-L H-CLK : Nat .</span></span><span class="line"><span class="num" aria-hidden="true">17</span><span class="source" id="m17">  var H-VL : ValList . vars H-TS H-WS H-AA : SpectecTerminals . vars H-W H-TT : SpectecTerminal . var H-NAME : String .</span></span><span class="line"><span class="num" aria-hidden="true">18</span><span class="source" id="m18"></span></span><span class="line"><span class="num" aria-hidden="true">19</span><span class="source" id="m19">  op fresh : Nat Nat -&gt; Record .   --- node id, clock</span></span><span class="line"><span class="num" aria-hidden="true">20</span><span class="source" id="m20">  eq fresh(H-N, H-CLK) = {field('SELF, # H-N) ; field('OUT, nil) ; field('SENTC, # 0) ; field('VOTE, # 0) ;</span></span><span class="line"><span class="num" aria-hidden="true">21</span><span class="source" id="m21">       field('TERM, # 0) ; field('O1, # 0) ; field('O2, # 0) ; field('O3, # 0) ; field('O4, # 0) ;</span></span><span class="line"><span class="num" aria-hidden="true">22</span><span class="source" id="m22">       field('CLOCK, # H-CLK) ; field('FDOUT, # "")} .</span></span><span class="line"><span class="num" aria-hidden="true">23</span><span class="source" id="m23">  op i32 : Nat -&gt; ValList .</span></span><span class="line"><span class="num" aria-hidden="true">24</span><span class="source" id="m24">  eq i32(H-N) = CONST(I32, # H-N) .</span></span><span class="line"><span class="num" aria-hidden="true">25</span><span class="source" id="m25">  op nats : ValList -&gt; SpectecTerminals .</span></span><span class="line"><span class="num" aria-hidden="true">26</span><span class="source" id="m26">  eq nats(nil) = nil .</span></span><span class="line"><span class="num" aria-hidden="true">27</span><span class="source" id="m27">  eq nats(CONST(I32, # H-N) H-VL) = (# H-N) nats(H-VL) .</span></span></code></pre>
+  </details>
+  <details class="code-lesson"><summary>29–39줄 · 메시지 보내기</summary>
+<pre><code><span class="line"><span class="num" aria-hidden="true">29</span><span class="source" id="m29">  --- net_begin(to): a new message to node `to`, empty so far</span></span><span class="line"><span class="num" aria-hidden="true">30</span><span class="source" id="m30">  eq hostCall("net_begin", CONST(I32, # H-T), H-R, H-M)</span></span><span class="line"><span class="num" aria-hidden="true">31</span><span class="source" id="m31">    = hostReturn(rPut(H-R, 'OUT, rGet(H-R, 'OUT) {field('TO, # H-T) ; field('A, nil)}), H-M, nil) .</span></span><span class="line"><span class="num" aria-hidden="true">32</span><span class="source" id="m32">  --- net_words(n, w0..w7): the first n words are appended to the message begun last</span></span><span class="line"><span class="num" aria-hidden="true">33</span><span class="source" id="m33">  op appendLast : SpectecTerminals SpectecTerminals -&gt; SpectecTerminals .</span></span><span class="line"><span class="num" aria-hidden="true">34</span><span class="source" id="m34">  eq appendLast(H-TS {field('TO, H-TT) ; field('A, H-AA)}, H-WS) = H-TS {field('TO, H-TT) ; field('A, H-AA H-WS)} .</span></span><span class="line"><span class="num" aria-hidden="true">35</span><span class="source" id="m35">  op first : Nat SpectecTerminals -&gt; SpectecTerminals .</span></span><span class="line"><span class="num" aria-hidden="true">36</span><span class="source" id="m36">  eq first(0, H-TS) = nil .</span></span><span class="line"><span class="num" aria-hidden="true">37</span><span class="source" id="m37">  eq first(s H-N, H-W H-TS) = H-W first(H-N, H-TS) .</span></span><span class="line"><span class="num" aria-hidden="true">38</span><span class="source" id="m38">  eq hostCall("net_words", CONST(I32, # H-N) H-VL, H-R, H-M)</span></span><span class="line"><span class="num" aria-hidden="true">39</span><span class="source" id="m39">    = hostReturn(rPut(H-R, 'OUT, appendLast(rGet(H-R, 'OUT), first(H-N, nats(H-VL)))), H-M, nil) .</span></span></code></pre>
+  </details>
+  <details class="code-lesson"><summary>41–54줄 · 저장 · 관찰 · 중단</summary>
+<pre><code><span class="line"><span class="num" aria-hidden="true">41</span><span class="source" id="m41">  --- persist_vote(node) -&gt; 0, persist_term(term, vote) -&gt; 0: always succeed</span></span><span class="line"><span class="num" aria-hidden="true">42</span><span class="source" id="m42">  eq hostCall("persist_vote", CONST(I32, # H-X), H-R, H-M) = hostReturn(rPut(H-R, 'VOTE, # H-X), H-M, i32(0)) .</span></span><span class="line"><span class="num" aria-hidden="true">43</span><span class="source" id="m43">  eq hostCall("persist_term", CONST(I32, # H-X) CONST(I32, # H-Y), H-R, H-M)</span></span><span class="line"><span class="num" aria-hidden="true">44</span><span class="source" id="m44">    = hostReturn(rPut(rPut(H-R, 'TERM, # H-X), 'VOTE, # H-Y), H-M, i32(0)) .</span></span><span class="line"><span class="num" aria-hidden="true">45</span><span class="source" id="m45"></span></span><span class="line"><span class="num" aria-hidden="true">46</span><span class="source" id="m46">  --- obs(kind, value): the latest value of observation kind 1..4, read only by properties</span></span><span class="line"><span class="num" aria-hidden="true">47</span><span class="source" id="m47">  eq hostCall("obs", CONST(I32, # 1) CONST(I32, # H-Y), H-R, H-M) = hostReturn(rPut(H-R, 'O1, # H-Y), H-M, nil) .</span></span><span class="line"><span class="num" aria-hidden="true">48</span><span class="source" id="m48">  eq hostCall("obs", CONST(I32, # 2) CONST(I32, # H-Y), H-R, H-M) = hostReturn(rPut(H-R, 'O2, # H-Y), H-M, nil) .</span></span><span class="line"><span class="num" aria-hidden="true">49</span><span class="source" id="m49">  eq hostCall("obs", CONST(I32, # 3) CONST(I32, # H-Y), H-R, H-M) = hostReturn(rPut(H-R, 'O3, # H-Y), H-M, nil) .</span></span><span class="line"><span class="num" aria-hidden="true">50</span><span class="source" id="m50">  eq hostCall("obs", CONST(I32, # 4) CONST(I32, # H-Y), H-R, H-M) = hostReturn(rPut(H-R, 'O4, # H-Y), H-M, nil) .</span></span><span class="line"><span class="num" aria-hidden="true">51</span><span class="source" id="m51"></span></span><span class="line"><span class="num" aria-hidden="true">52</span><span class="source" id="m52">  --- shutdown(code): the library returned RAFT_ERR_SHUTDOWN ("server MUST shutdown"); the</span></span><span class="line"><span class="num" aria-hidden="true">53</span><span class="source" id="m53">  --- process stops (messages it sent before stay sent)</span></span><span class="line"><span class="num" aria-hidden="true">54</span><span class="source" id="m54">  eq hostCall("shutdown", CONST(I32, # H-X), H-R, H-M) = hostStop("RAFT_ERR_SHUTDOWN") .</span></span></code></pre>
+  </details>
+  <details class="code-lesson"><summary>56–82줄 · WASI 호출과 나머지</summary>
+<pre><code><span class="line"><span class="num" aria-hidden="true">56</span><span class="source" id="m56">  --- WASI clock_time_get(id, precision, *time): the node's CLOCK seconds in nanoseconds (u64 LE)</span></span><span class="line"><span class="num" aria-hidden="true">57</span><span class="source" id="m57">  ceq hostCall("clock_time_get", CONST(I32, # H-X) CONST(I64, # H-Y) CONST(I32, # H-P), H-R, H-M)</span></span><span class="line"><span class="num" aria-hidden="true">58</span><span class="source" id="m58">    = hostReturn(H-R, array-write(H-M, H-P, 8, leBytes(rNum(H-R, 'CLOCK) * 1000000000, 8)), i32(0))</span></span><span class="line"><span class="num" aria-hidden="true">59</span><span class="source" id="m59">    if H-P + 8 &lt;= array-size(H-M) .</span></span><span class="line"><span class="num" aria-hidden="true">60</span><span class="source" id="m60"></span></span><span class="line"><span class="num" aria-hidden="true">61</span><span class="source" id="m61">  --- WASI fd_write(fd, *iovs, iovs_len, *nwritten) on stdout/stderr (wasi-libc: the message of a</span></span><span class="line"><span class="num" aria-hidden="true">62</span><span class="source" id="m62">  --- failed assert before abort): every byte is written; the text is kept in FDOUT. An iovec is</span></span><span class="line"><span class="num" aria-hidden="true">63</span><span class="source" id="m63">  --- 8 bytes: buffer address, length (u32 LE each).</span></span><span class="line"><span class="num" aria-hidden="true">64</span><span class="source" id="m64">  op leNat : SpectecTerminals -&gt; Nat .</span></span><span class="line"><span class="num" aria-hidden="true">65</span><span class="source" id="m65">  eq leNat(nil) = 0 .</span></span><span class="line"><span class="num" aria-hidden="true">66</span><span class="source" id="m66">  eq leNat((# H-N) H-TS) = H-N + 256 * leNat(H-TS) .</span></span><span class="line"><span class="num" aria-hidden="true">67</span><span class="source" id="m67">  op iovLen : SpectecTerminal Nat Nat -&gt; Nat .      --- memory, iovec array, count</span></span><span class="line"><span class="num" aria-hidden="true">68</span><span class="source" id="m68">  eq iovLen(H-M, H-P, 0) = 0 .</span></span><span class="line"><span class="num" aria-hidden="true">69</span><span class="source" id="m69">  eq iovLen(H-M, H-P, s H-N) = leNat(array-read(H-M, H-P + 4, 4)) + iovLen(H-M, H-P + 8, H-N) .</span></span><span class="line"><span class="num" aria-hidden="true">70</span><span class="source" id="m70">  op iovText : SpectecTerminal Nat Nat -&gt; String .</span></span><span class="line"><span class="num" aria-hidden="true">71</span><span class="source" id="m71">  eq iovText(H-M, H-P, 0) = "" .</span></span><span class="line"><span class="num" aria-hidden="true">72</span><span class="source" id="m72">  eq iovText(H-M, H-P, s H-N)</span></span><span class="line"><span class="num" aria-hidden="true">73</span><span class="source" id="m73">    = bytesText(array-read(H-M, leNat(array-read(H-M, H-P, 4)), leNat(array-read(H-M, H-P + 4, 4)))) + iovText(H-M, H-P + 8, H-N) .</span></span><span class="line"><span class="num" aria-hidden="true">74</span><span class="source" id="m74">  ceq hostCall("fd_write", CONST(I32, # H-T) CONST(I32, # H-P) CONST(I32, # H-L) CONST(I32, # H-X), H-R, H-M)</span></span><span class="line"><span class="num" aria-hidden="true">75</span><span class="source" id="m75">    = hostReturn(rPut(H-R, 'FDOUT, # (rStr(H-R, 'FDOUT) + iovText(H-M, H-P, H-L))),</span></span><span class="line"><span class="num" aria-hidden="true">76</span><span class="source" id="m76">        array-write(H-M, H-X, 4, leBytes(iovLen(H-M, H-P, H-L), 4)), i32(0))</span></span><span class="line"><span class="num" aria-hidden="true">77</span><span class="source" id="m77">    if (H-T == 1 or H-T == 2) /\ H-P + 8 * H-L &lt;= array-size(H-M) /\ H-X + 4 &lt;= array-size(H-M) .</span></span><span class="line"><span class="num" aria-hidden="true">78</span><span class="source" id="m78"></span></span><span class="line"><span class="num" aria-hidden="true">79</span><span class="source" id="m79">  --- anything else (other descriptors, fd_seek, fd_close, out-of-bounds pointers): not modeled;</span></span><span class="line"><span class="num" aria-hidden="true">80</span><span class="source" id="m80">  --- the call ends as unsupported and the network records it</span></span><span class="line"><span class="num" aria-hidden="true">81</span><span class="source" id="m81">  eq hostCall(H-NAME, H-VL, H-R, H-M) = hostUnsupported(H-NAME + ": no model for these arguments") [owise] .</span></span><span class="line"><span class="num" aria-hidden="true">82</span><span class="source" id="m82">endm</span></span></code></pre>
+  </details>
+</details>
+</article>
+<nav class="pager" data-pager aria-label="이전 글과 다음 글"></nav>
+</main>
+<nav class="toc" aria-label="이 글의 목차"></nav>
+</div>
+</body>
+</html>

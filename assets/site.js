@@ -19,7 +19,11 @@ const TREE = [
         { id: "raft-ch5", title: "CH5 Safety, Liveness & Model Checking", href: "wasm-model-checking/raft/basics/ch5.html", desc: "Raft가 지켜야 하는 성질을 정리하고, 이를 LTL 모델 체킹으로 검사하는 방법을 살펴봅니다.", status: "done" },
       ]},
       { id: "willemt", title: "willemt/raft", href: "wasm-model-checking/raft/willemt-raft/index.html", desc: "C로 구현된 Raft 라이브러리를 하네스와 함께 Wasm으로 빌드하고, Maude 네트워크 모델과 연결합니다.", status: "wip", children: [
-        { id: "willemt-log", title: "willemt-log.c 읽기", href: "wasm-model-checking/raft/willemt-raft/willemt-log.html", desc: "하네스 willemt-log.c를 원본 줄 순서대로 읽습니다. 서버 준비와 메시지 보내기·받기를 다룹니다.", status: "wip" },
+        { id: "net-begin-example", title: "예제 따라가기: 투표 요청 한 번 왕복", href: "wasm-model-checking/raft/willemt-raft/net-begin.html", desc: "서버 1의 투표 요청 하나가 willemt-log.c, host.maude, net.maude를 거쳐 서버 2에 도착하고, 서버 1이 리더가 될 때까지 실제 실행 값으로 따라갑니다.", status: "wip" },
+        { id: "willemt-log", title: "willemt-log.c 읽기", href: "wasm-model-checking/raft/willemt-raft/willemt-log.html", desc: "willemt-log.c가 하는 일을 살펴보고, 받은 투표 요청이 Raft 함수에 전달되는 코드를 읽습니다.", status: "wip" },
+        { id: "driver-maude", title: "driver.maude 읽기", href: "wasm-model-checking/raft/willemt-raft/driver.html", desc: "export 호출을 Wasm 의미론으로 실행하고, import를 만나면 host.maude에 넘겨 결과를 다시 끼워 넣는 과정을 실제 실행 값으로 읽습니다.", status: "wip" },
+        { id: "host-maude", title: "host.maude 읽기", href: "wasm-model-checking/raft/willemt-raft/host.html", desc: "Raft가 바깥에 맡기는 일(import 10개)을 운영체제 대신 Maude가 처리하는 방법을 실제 프로그램과 비교하며 읽습니다.", status: "wip" },
+        { id: "net-maude", title: "net.maude 읽기", href: "wasm-model-checking/raft/willemt-raft/net.html", desc: "메시지 전송, 시간, 클라이언트 요청, 네트워크 고장을 나누는 rule을 상태 변화 예시로 읽습니다.", status: "wip" },
       ]},
     ]},
   ]},
