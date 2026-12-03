@@ -21,6 +21,31 @@
 <div class="meta"><span class="badge badge-wip">작성 중</span></div>
 </header>
 <article class="prose">
+
+<h2 id="sandtable">SandTable 논문의 버그 (Table 2)</h2>
+<figure>
+  <img src="img/sandtable-table2.png" alt="SandTable 논문 Table 2: 찾은 버그 23개와 탐색 시간, 깊이, 상태 수" width="2140" height="1450" style="height:auto">
+  <figcaption>SandTable 논문(EuroSys '24) Table 2. Effectiveness and efficiency in detecting bugs.</figcaption>
+</figure>
+
+<h2 id="plan">여기서 할 것</h2>
+<ul>
+  <li>WRaft 버그 중 모델 체킹(Verification)으로 찾은 5개(#1, #2, #4, #5, #7)를 실제 Wasm으로 재현합니다: bug 버전은 반례(<code>Solution 1</code>), fix 버전은 <code>No solution</code>.</li>
+  <li>지금까지 공부한 것: #1, #2, #4 (아래 페이지).</li>
+</ul>
+
+<h2 id="status">지금 상황</h2>
+<ul>
+  <li><strong>너무 느려서 아직 안 됩니다.</strong> WRaft#1을 SandTable보다 좁힌 범위로 돌려도 2시간 안에 끝나지 않았습니다 (SandTable은 9분, 595만 상태).</li>
+  <li>우리는 상태 하나가 실제 Wasm handler 한 번 실행이라 비쌉니다.</li>
+</ul>
+
+<h2 id="next">앞으로</h2>
+<ul>
+  <li>POR 등 상태 공간을 줄이는 기법을 적용한 뒤 다시 돌립니다.</li>
+</ul>
+
+<h2 id="pages">버그 페이지</h2>
 <div data-children="willemt-bugs"></div>
 </article>
 <nav class="pager" data-pager aria-label="이전 글과 다음 글"></nav>
