@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ko" data-root="../../../../" data-page="willemt-bug4">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>버그 4: Current term not monotonic · Minsung’s Study Blog</title>
+<meta name="description" content="스냅샷을 받은 서버가 자기 서버 term을 마지막 엔트리 term으로 덮어써서 term이 줄어드는 버그입니다.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="../../../../assets/site.css">
+<script src="../../../../assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<div class="layout">
+<main class="main" id="main">
+<nav class="crumbs" data-crumbs aria-label="현재 위치"></nav>
+<header class="page-head">
+<span class="eyebrow">willemt/raft · 버그</span>
+<h1>버그 4: Current term not monotonic</h1>
+<p class="lead">스냅샷을 받은 서버가 자기 서버 term을 마지막 엔트리 term으로 덮어써서 term이 줄어드는 버그입니다.</p>
+<div class="meta"><span class="badge badge-wip">작성 중</span></div>
+</header>
+<article class="prose">
+
+<h2 id="terms">먼저 알아야 할 것</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th scope="col">말</th><th scope="col">뜻</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">서버 term</th><td>서버마다 가진 "지금 몇 번째 선거 시기인가" 번호. <strong>절대 줄어들면 안 됨</strong></td></tr>
+    <tr><th scope="row">엔트리 term</th><td>로그 엔트리마다 붙은 번호: "이 엔트리가 <strong>처음 적힌 때</strong>의 서버 term". 나중에 바뀌지 않음</td></tr>
+    <tr><th scope="row">투표</th><td>서버는 한 term에 <strong>한 명에게만</strong> 투표함</td></tr>
+    <tr><th scope="row">스냅샷 메시지 안의 term 2개</th><td><strong>메시지 term</strong> = 보낸 리더의 서버 term<br><strong>마지막 엔트리 term</strong> = 스냅샷에 담긴 마지막 엔트리의 엔트리 term</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="story">전체 이야기</h2>
+<p>서버 A, B, C가 있습니다.</p>
+<div class="table-wrap"><table>
+  <thead><tr><th scope="col">순서</th><th scope="col">일어나는 일</th><th scope="col">A</th><th scope="col">C</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">1</th><td>B가 리더 (term 1). 명령 <code>e1</code>, <code>e2</code>를 A에 복제 → 과반(A, B)이라 <strong>커밋</strong>. C에게 가는 메시지는 늦어짐</td><td>서버 term 1<br>로그 <code>[1: e1] [2: e2]</code> (엔트리 term 둘 다 1)</td><td>서버 term 1<br>로그 비어 있음</td></tr>
+    <tr><th scope="row">2</th><td>A가 선거를 이겨 리더가 됨. C는 A에게 투표</td><td>서버 term <strong>2</strong><br>(엔트리 term은 그대로 1)</td><td>서버 term 2, <strong>A에게 투표함</strong></td></tr>
+    <tr><th scope="row">3</th><td>A가 <strong>스냅샷</strong>: 1, 2를 지움</td><td><code>(2까지 반영됨, 마지막 엔트리 term 1)</code></td><td>비어 있음</td></tr>
+    <tr><th scope="row">4</th><td>C의 next_idx = 1인데 A는 이미 지웠음 → <strong>스냅샷 메시지</strong>를 보냄. 메시지 term <strong>2</strong>, 마지막 엔트리 term <strong>1</strong></td><td></td><td></td></tr>
+    <tr><th scope="row">5</th><td>C가 받음. <strong>bug 버전:</strong> 마지막 엔트리 term(1)을 <strong>자기 서버 term에 그대로 넣고</strong>, 투표 기록도 지움</td><td></td><td>서버 term <strong>1</strong><br><code>(2까지 반영됨)</code></td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="wrong">무엇이 잘못됐나</h2>
+<ul>
+  <li>C의 서버 term이 <strong>2 → 1로 줄었습니다.</strong> 서버 term은 줄면 안 됩니다.</li>
+</ul>
+
+<h2 id="cause">원인</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th scope="col"></th><th scope="col">코드</th><th scope="col">하는 일</th><th scope="col">5번 상황 (C 서버 term 2, 마지막 엔트리 term 1)</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">bug 버전</th><td><code>current_term = last_included_term;</code></td><td>자기 서버 term(<code>current_term</code>)을 마지막 엔트리 term(<code>last_included_term</code>)으로 <strong>무조건 덮어씀</strong></td><td>2 → <strong>1</strong></td></tr>
+    <tr><th scope="row">fix 버전</th><td><code>if (current_term &lt; last_included_term)</code> 이면 바꿈</td><td>마지막 엔트리 term이 자기 서버 term보다 <strong>클 때만</strong> 자기 서버 term을 그 값으로 바꿈</td><td>1이 2보다 크지 않음 → <strong>2 유지</strong></td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="verify">검증 방법 w/ modelchecking</h2>
+<pre><code class="language-maude">search [1] start(&lt;bug 또는 fix Wasm 모듈&gt;) =&gt;* world(S:RSoup)
+  such that obsOf(1, S:RSoup, 'O4) == 1
+         or obsOf(2, S:RSoup, 'O4) == 1
+         or obsOf(3, S:RSoup, 'O4) == 1 .</code></pre>
+<ul>
+  <li><code>obsOf(1, S:RSoup, 'O4) == 1</code>: 서버 1의 term이 한 번이라도 줄어든 적이 있는가? 서버 2, 3도 같은 식으로 확인합니다.</li>
+  <li>기대 결과: bug(<code>willemt-wasi-bug.term</code>)는 <code>Solution 1</code>, fix(<code>willemt-wasi-fix.term</code>)는 <code>No solution</code>입니다.</li>
+</ul>
+
+</article>
+<nav class="pager" data-pager aria-label="이전 글과 다음 글"></nav>
+</main>
+<nav class="toc" aria-label="이 글의 목차"></nav>
+</div>
+</body>
+</html>

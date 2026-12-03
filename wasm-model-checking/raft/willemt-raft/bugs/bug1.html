@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ko" data-root="../../../../" data-page="willemt-bug1">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>버그 1: Incorrectly appending log entries · Minsung’s Study Blog</title>
+<meta name="description" content="스냅샷으로 지운 로그 엔트리를 다시 붙여 팔로워 로그가 리더보다 길어지는 버그입니다.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="../../../../assets/site.css">
+<script src="../../../../assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<div class="layout">
+<main class="main" id="main">
+<nav class="crumbs" data-crumbs aria-label="현재 위치"></nav>
+<header class="page-head">
+<span class="eyebrow">willemt/raft · 버그</span>
+<h1>버그 1: Incorrectly appending log entries</h1>
+<p class="lead">스냅샷으로 지운 로그 엔트리를 다시 붙여 팔로워 로그가 리더보다 길어지는 버그입니다.</p>
+<div class="meta"><span class="badge badge-wip">작성 중</span></div>
+</header>
+<article class="prose">
+
+<h2 id="terms">먼저 알아야 할 것 4개</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th scope="col">말</th><th scope="col">뜻</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">로그</th><td>서버마다 가진 명령 목록. 예: <code>[1: x=5] [2: y=3]</code> (앞 숫자가 위치). 목표는 서버 3대의 로그를 똑같이 만드는 것</td></tr>
+    <tr><th scope="row">AE (AppendEntries)</th><td>리더가 팔로워에게 보내는 메시지: "이 명령들을 네 로그 <strong>몇 번 위치부터</strong> 적어"</td></tr>
+    <tr><th scope="row">커밋</th><td>과반(3대 중 2대)이 적은 명령은 확정. 절대 되돌리면 안 됨</td></tr>
+    <tr><th scope="row">스냅샷</th><td>커밋된 앞부분을 로그에서 지우고 "몇 번까지 반영됨"만 남겨 공간을 줄이는 것</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="story">버그 1: 전체 이야기</h2>
+<p>서버 1이 리더이고, 클라이언트가 명령 <code>x=5</code>, <code>y=3</code>을 보냈습니다. 리더 로그는 <code>[1: x=5] [2: y=3]</code>입니다.</p>
+<div class="table-wrap"><table>
+  <thead><tr><th scope="col">순서</th><th scope="col">일어나는 일</th><th scope="col">리더(서버 1) 로그</th><th scope="col">서버 3 로그</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">1</th><td>리더가 서버 3에 AE를 보냄: "<strong>1번 위치부터</strong> x=5, y=3을 적어"</td><td><code>[1][2]</code></td><td>비어 있음</td></tr>
+    <tr><th scope="row">2</th><td>서버 3이 받아서 적음. "적었어" 응답을 보내지만, <strong>이 응답은 아직 리더에 도착하지 않음</strong></td><td><code>[1][2]</code></td><td><code>[1][2]</code></td></tr>
+    <tr><th scope="row">3</th><td>1, 2가 커밋됨(서버 2도 적었음). 서버 3도 커밋됐다는 걸 알게 됨</td><td><code>[1][2]</code></td><td><code>[1][2]</code></td></tr>
+    <tr><th scope="row">4</th><td>서버 3이 <strong>스냅샷</strong>: 커밋된 1, 2를 지움</td><td><code>[1][2]</code></td><td><code>(2까지 반영됨)</code></td></tr>
+    <tr><th scope="row">5</th><td>리더는 서버 3의 응답을 아직 못 받았으니 "못 받았나?" 하고 <strong>같은 AE를 다시 보냄</strong>: "1번 위치부터 x=5, y=3을 적어"</td><td><code>[1][2]</code></td><td><code>(2까지 반영됨)</code></td></tr>
+    <tr><th scope="row">6</th><td>서버 3이 받음. 1번 위치를 확인하니 <strong>비어 있음</strong>(4에서 지웠으니까)</td><td></td><td></td></tr>
+    <tr><th scope="row">7</th><td><strong>bug 버전:</strong> "비어 있네? 아직 안 받았구나" → x=5, y=3을 <strong>로그 끝에 또 붙임</strong></td><td><code>[1][2]</code></td><td><code>(2까지 반영됨) [3: x=5] [4: y=3]</code></td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="wrong">무엇이 잘못됐나</h2>
+<ul>
+  <li>리더 로그는 <strong>2번까지</strong>인데, 서버 3 로그는 <strong>4번까지</strong>입니다. 팔로워가 리더보다 길어졌습니다.</li>
+  <li>서버 3의 3, 4번 위치에는 리더에 없는 명령이 들어갔습니다. 이제 서버들의 로그가 서로 다릅니다.</li>
+</ul>
+
+<h2 id="cause">원인</h2>
+<p>6번의 "1번 위치가 비어 있다"는 두 가지 뜻일 수 있습니다.</p>
+<ul>
+  <li>아직 받은 적이 없다 → 적어야 맞음</li>
+  <li><strong>받았는데 스냅샷으로 지웠다</strong> → 이미 가진 것이니 적으면 안 됨</li>
+</ul>
+<p>bug 버전은 이 둘을 구분하지 않았습니다.</p>
+<p><strong>fix 버전:</strong> "스냅샷으로 지운 위치(2번 이하)면 이미 가진 것으로 보고 건너뛴다"를 추가했습니다. 그래서 7에서 아무것도 붙이지 않고, 서버 3 로그는 <code>(2까지 반영됨)</code> 그대로입니다.</p>
+
+<h2 id="verify">검증 방법 w/ modelchecking</h2>
+<h3 id="verify-bug">bug: 시작 상태에 <code>willemt-wasi-bug.term</code></h3>
+<pre><code class="language-maude">search [1] start(&lt;bug Wasm 모듈&gt;) =&gt;* world(S:RSoup)
+  such that obsOf(1, S:RSoup, 'O1) &gt; 2
+         or obsOf(2, S:RSoup, 'O1) &gt; 2
+         or obsOf(3, S:RSoup, 'O1) &gt; 2 .</code></pre>
+<p>→ 기대 결과: <code>Solution 1</code> (counterexample)</p>
+
+<h3 id="verify-fix">fix: 시작 상태에 <code>willemt-wasi-fix.term</code></h3>
+<pre><code class="language-maude">search [1] start(&lt;fix Wasm 모듈&gt;) =&gt;* world(S:RSoup)
+  such that obsOf(1, S:RSoup, 'O1) &gt; 2
+         or obsOf(2, S:RSoup, 'O1) &gt; 2
+         or obsOf(3, S:RSoup, 'O1) &gt; 2 .</code></pre>
+<p>→ 기대 결과: <code>No solution</code></p>
+
+</article>
+<nav class="pager" data-pager aria-label="이전 글과 다음 글"></nav>
+</main>
+<nav class="toc" aria-label="이 글의 목차"></nav>
+</div>
+</body>
+</html>

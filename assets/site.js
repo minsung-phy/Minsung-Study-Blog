@@ -25,6 +25,11 @@ const TREE = [
         { id: "driver-maude", title: "driver.maude 읽기", href: "wasm-model-checking/raft/willemt-raft/driver.html", desc: "export 호출을 Wasm 의미론으로 실행하고, import를 만나면 host.maude에 넘겨 결과를 다시 끼워 넣는 과정을 실제 실행 값으로 읽습니다.", status: "wip" },
         { id: "host-maude", title: "host.maude 읽기", href: "wasm-model-checking/raft/willemt-raft/host.html", desc: "Raft가 바깥에 맡기는 일(import 10개)을 운영체제 대신 Maude가 처리하는 방법을 실제 프로그램과 비교하며 읽습니다.", status: "wip" },
         { id: "net-maude", title: "net.maude 읽기", href: "wasm-model-checking/raft/willemt-raft/net.html", desc: "메시지 전송, 시간, 클라이언트 요청, 네트워크 고장을 나누는 rule을 상태 변화 예시로 읽습니다.", status: "wip" },
+        { id: "willemt-bugs", title: "willemt/raft 버그", href: "wasm-model-checking/raft/willemt-raft/bugs/index.html", desc: "willemt/raft에서 찾은 버그를 하나씩 이해하고, 모델 체킹으로 검증하는 방법을 정리합니다.", status: "wip", children: [
+          { id: "willemt-bug1", title: "버그 1: Incorrectly appending log entries", href: "wasm-model-checking/raft/willemt-raft/bugs/bug1.html", desc: "스냅샷으로 지운 로그 엔트리를 다시 붙여 팔로워 로그가 리더보다 길어지는 버그입니다.", status: "wip" },
+          { id: "willemt-bug2", title: "버그 2: Inconsistent committed log", href: "wasm-model-checking/raft/willemt-raft/bugs/bug2.html", desc: "스냅샷 대신 빈 AE를 보내, 같은 위치에 서버마다 다른 명령이 커밋되는 버그입니다.", status: "wip" },
+          { id: "willemt-bug4", title: "버그 4: Current term not monotonic", href: "wasm-model-checking/raft/willemt-raft/bugs/bug4.html", desc: "스냅샷을 받은 서버가 자기 서버 term을 마지막 엔트리 term으로 덮어써서 term이 줄어드는 버그입니다.", status: "wip" },
+        ]},
       ]},
     ]},
   ]},

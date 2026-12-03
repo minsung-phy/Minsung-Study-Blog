@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ko" data-root="../../../../" data-page="willemt-bug2">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>버그 2: Inconsistent committed log · Minsung’s Study Blog</title>
+<meta name="description" content="스냅샷 대신 빈 AE를 보내, 같은 위치에 서버마다 다른 명령이 커밋되는 버그입니다.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="../../../../assets/site.css">
+<script src="../../../../assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<div class="layout">
+<main class="main" id="main">
+<nav class="crumbs" data-crumbs aria-label="현재 위치"></nav>
+<header class="page-head">
+<span class="eyebrow">willemt/raft · 버그</span>
+<h1>버그 2: Inconsistent committed log</h1>
+<p class="lead">스냅샷 대신 빈 AE를 보내, 같은 위치에 서버마다 다른 명령이 커밋되는 버그입니다.</p>
+<div class="meta"><span class="badge badge-wip">작성 중</span></div>
+</header>
+<article class="prose">
+
+<h2 id="terms">먼저 알아야 할 것 (1번에 더해 3개)</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th scope="col">말</th><th scope="col">뜻</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">next_idx</th><td>리더가 팔로워마다 기억하는 "이 서버에 다음에 보낼 로그 위치"</td></tr>
+    <tr><th scope="row">스냅샷 메시지</th><td>리더가 팔로워에게 "내 스냅샷을 통째로 가져가"라고 보내는 메시지. 리더가 이미 지운 위치를 보내야 할 때 씀</td></tr>
+    <tr><th scope="row">네트워크 분할</th><td>서버 하나가 끊겨서 메시지를 주고받지 못하는 상태</td></tr>
+  </tbody>
+</table></div>
+
+<h2 id="story">버그 2: 전체 이야기</h2>
+<p>서버 A, B, C가 있습니다.</p>
+<div class="table-wrap"><table>
+  <thead><tr><th scope="col">순서</th><th scope="col">일어나는 일</th><th scope="col">A 로그</th><th scope="col">C 로그</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">1</th><td>C가 리더. 클라이언트 명령 <code>e1</code>을 받아 자기 로그 1번에 적음</td><td>비어 있음</td><td><code>[1: e1]</code></td></tr>
+    <tr><th scope="row">2</th><td><strong>네트워크 분할</strong>: C가 끊김. <code>e1</code>은 A, B에 전달되지 못함 → 커밋 안 됨</td><td>비어 있음</td><td><code>[1: e1]</code></td></tr>
+    <tr><th scope="row">3</th><td>A가 B의 표를 받아 새 리더가 됨. 명령 <code>e2</code>를 1번에 적고 B에 복제 → 과반(A, B)이라 <strong>커밋</strong></td><td><code>[1: e2]</code></td><td><code>[1: e1]</code></td></tr>
+    <tr><th scope="row">4</th><td>A가 <strong>스냅샷</strong>: 커밋된 1번을 지움</td><td><code>(1까지 반영됨)</code></td><td><code>[1: e1]</code></td></tr>
+    <tr><th scope="row">5</th><td>분할이 풀림. A가 C에게 보낼 차례. C의 next_idx = 1</td><td></td><td></td></tr>
+    <tr><th scope="row">6</th><td>1번은 A가 이미 지웠으므로 <strong>스냅샷 메시지를 보내야 맞음</strong>. <strong>bug 버전:</strong> 조건을 잘못 써서 AE를 보냄. 1번이 지워져 보낼 엔트리가 없으니 <strong>빈 AE</strong>: "엔트리 없음, 1번까지 커밋됐어"</td><td><code>(1까지 반영됨)</code></td><td><code>[1: e1]</code></td></tr>
+    <tr><th scope="row">7</th><td>C가 빈 AE를 받음. 바꿀 엔트리가 없으니 <code>e1</code>이 그대로 남고, "1번까지 커밋"만 따라 올림</td><td><code>(1까지 반영됨)</code> = <code>e2</code></td><td><code>[1: e1]</code> <strong>커밋됨</strong></td></tr>
+  </tbody>
+</table></div>
+
+<figure>
+  <img src="img/sandtable-fig7.png" alt="SandTable 논문 Figure 7: WRaft의 데이터 불일치 타이밍 다이어그램" width="1060" height="620" style="height:auto">
+  <figcaption>SandTable 논문(EuroSys '24) Figure 7. Timing diagram of data inconsistencies in WRaft.</figcaption>
+</figure>
+
+<h2 id="wrong">무엇이 잘못됐나</h2>
+<ul>
+  <li>1번 위치에 A는 <code>e2</code>를, C는 <code>e1</code>을 <strong>커밋</strong>했습니다.</li>
+  <li>커밋된 명령은 모든 서버에서 같아야 합니다. 이 상태는 Raft가 절대 허용하면 안 됩니다.</li>
+</ul>
+
+<h2 id="cause">원인</h2>
+<p>6번에서 "C에게 보낼 위치(1번)를 내가 이미 지웠다"면 스냅샷 메시지를 보내야 합니다.</p>
+<div class="table-wrap"><table>
+  <thead><tr><th scope="col"></th><th scope="col">스냅샷을 보내는 조건</th><th scope="col">5번 상황 (next_idx 1, 지운 위치 1)</th></tr></thead>
+  <tbody>
+    <tr><th scope="row">bug 버전</th><td>next_idx <strong>&lt;</strong> 지운 위치</td><td>1 &lt; 1 → 거짓 → <strong>빈 AE</strong></td></tr>
+    <tr><th scope="row">fix 버전</th><td>next_idx <strong>≤</strong> 지운 위치</td><td>1 ≤ 1 → 참 → <strong>스냅샷 메시지</strong></td></tr>
+  </tbody>
+</table></div>
+<p><strong><code>&lt;</code>와 <code>≤</code> 하나 차이입니다.</strong> next_idx가 정확히 지운 마지막 위치와 같을 때, bug 버전은 스냅샷 대신 빈 AE를 보냅니다.</p>
+<p><strong>fix 버전에서는:</strong> 6번에서 스냅샷을 보내고, C는 그걸 받아 <code>e1</code>을 버리고 "1까지 반영됨(= <code>e2</code>)"으로 바뀝니다.</p>
+
+<h2 id="verify">검증 방법 w/ modelchecking</h2>
+<h3 id="verify-bug">bug: 시작 상태에 <code>willemt-wasi-bug.term</code></h3>
+<pre><code class="language-maude">search [1] start(&lt;bug Wasm 모듈&gt;) =&gt;* world(S:RSoup)
+  such that conflict(S:RSoup) .</code></pre>
+<p>→ 기대 결과: <code>Solution 1</code> (counterexample)</p>
+
+<h3 id="verify-fix">fix: 시작 상태에 <code>willemt-wasi-fix.term</code></h3>
+<pre><code class="language-maude">search [1] start(&lt;fix Wasm 모듈&gt;) =&gt;* world(S:RSoup)
+  such that conflict(S:RSoup) .</code></pre>
+<p>→ 기대 결과: <code>No solution</code></p>
+
+<ul>
+  <li><code>world(S:RSoup)</code>: 네트워크 전체의 한 상태. <code>S</code>는 그 안에 있는 서버들과 아직 도착하지 않은 메시지들의 모음입니다.</li>
+  <li><code>conflict(S:RSoup)</code>: 같은 위치에 서로 다른 명령을 커밋한 서버가 2대 있는가?</li>
+</ul>
+
+</article>
+<nav class="pager" data-pager aria-label="이전 글과 다음 글"></nav>
+</main>
+<nav class="toc" aria-label="이 글의 목차"></nav>
+</div>
+</body>
+</html>
