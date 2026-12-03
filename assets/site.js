@@ -10,6 +10,17 @@
  */
 const TREE = [
   { id: "wasm", title: "Wasm 모델 체킹 벤치마크", href: "wasm-model-checking/index.html", children: [
+    { id: "sharded", title: "Sharded Blockchain", href: "wasm-model-checking/sharded-blockchain/index.html", desc: "state를 샤드로 나눠 처리하는 블록체인입니다. asynchronous 호출 때문에 생기는 reentrancy 버그와 NEAR Intents 사고를 공부했습니다.", children: [
+      { id: "sharded-basics", title: "Sharded Blockchain 기본 개념", href: "wasm-model-checking/sharded-blockchain/basics/index.html", desc: "블록체인과 sharding, 두 구조의 reentrancy 버그, 기존 검증과 한계를 다룹니다.", children: [
+        { id: "sharded-ch1", title: "CH1 블록체인과 Sharding", href: "wasm-model-checking/sharded-blockchain/basics/ch1.html", desc: "블록체인과 smart contract가 무엇인지, 이더리움과 샤드 블록체인이 어떻게 다른지 정리합니다.", status: "done" },
+        { id: "sharded-ch2", title: "CH2 Reentrancy 버그", href: "wasm-model-checking/sharded-blockchain/basics/ch2.html", desc: "이더리움의 synchronous reentrancy와 샤드 블록체인의 asynchronous reentrancy가 어떻게 다른지 살펴봅니다.", status: "done" },
+        { id: "sharded-ch3", title: "CH3 기존 검증과 한계", href: "wasm-model-checking/sharded-blockchain/basics/ch3.html", desc: "이더리움과 샤드 블록체인의 기존 검증 도구를 비교하고 한계를 정리합니다.", status: "done" },
+      ]},
+      { id: "sharded-near", title: "NEAR", href: "wasm-model-checking/sharded-blockchain/near/index.html", desc: "NEAR Intents와 asynchronous 호출, 콜백 실패로 생긴 $3.8M 사고를 다룹니다.", children: [
+        { id: "near-ch1", title: "CH1 NEAR Intents와 Asynchronous 호출", href: "wasm-model-checking/sharded-blockchain/near/ch1.html", desc: "NEAR Intents가 무엇인지, promise와 콜백, 토큰 전송 알림이 어떻게 동작하는지 정리합니다.", status: "done" },
+        { id: "near-ch2", title: "CH2 $3.8M 사고", href: "wasm-model-checking/sharded-blockchain/near/ch2.html", desc: "콜백 실패로 유령 잔고가 생긴 NEAR Intents 사고의 메커니즘과 수정을 따라갑니다.", status: "done" },
+      ]},
+    ]},
     { id: "raft", title: "Raft", href: "wasm-model-checking/raft/index.html", desc: "합의 알고리즘입니다. 순서에 따라 터지는 분산 버그를 찾는 첫 번째 벤치마크입니다.", children: [
       { id: "raft-basics", title: "Raft 기본 개념", href: "wasm-model-checking/raft/basics/index.html", desc: "분산 시스템과 합의, 리더 선출, 로그 복제와 commit, Figure 2, safety와 liveness를 다룹니다.", children: [
         { id: "raft-ch1", title: "CH1 분산 시스템과 Consensus", href: "wasm-model-checking/raft/basics/ch1.html", desc: "서버를 왜 여러 대 두는지, 무엇이 어려운지, Raft가 이를 어떻게 풀고 왜 모델 체킹 대상인지 살펴봅니다.", status: "done" },

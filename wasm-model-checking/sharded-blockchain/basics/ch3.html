@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="ko" data-root="../../../" data-page="sharded-ch3">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CH3 기존 검증과 한계 · Minsung’s Study Blog</title>
+<meta name="description" content="이더리움과 샤드 블록체인의 기존 검증 도구를 비교하고 한계를 정리합니다.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="../../../assets/site.css">
+<script src="../../../assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<div class="layout">
+<main class="main" id="main">
+<nav class="crumbs" data-crumbs aria-label="현재 위치"></nav>
+<header class="page-head">
+<span class="eyebrow">Sharded Blockchain 기본 개념</span>
+<h1>CH3 기존 검증과 한계</h1>
+<p class="lead">이더리움과 샤드 블록체인의 기존 검증 도구를 비교하고 한계를 정리합니다.</p>
+</header>
+<article class="prose">
+<h2 id="eth-verification">이더리움 reentrancy는 어떻게 검증하나</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>방법</th><th>도구 (논문)</th><th>어떻게</th></tr></thead>
+<tbody>
+<tr><td>기호 실행</td><td>Oyente (CCS 2016)</td><td>EVM 바이트코드를 기호 실행해 위험 경로를 찾음. The DAO 버그도 잡음</td></tr>
+<tr><td>정적 분석</td><td>Slither (WETSEB 2019)</td><td>Solidity를 중간 표현(SlithIR)으로 바꿔 패턴 검사. 빠르지만 근사라 오탐이 있음</td></tr>
+<tr><td>형식 의미론</td><td>KEVM (CSF 2018)</td><td>EVM 명세를 K 프레임워크로 실행 가능한 형식 의미론으로 만들고, 그 위에서 분석</td></tr>
+<tr><td>모델 체킹</td><td>SolCMC (CAV 2022)</td><td>Solidity 컴파일러에 내장된 모델 체커. contract를 Horn 절로 바꿔 검사하고, 반례를 공격 contract 형태로 보여 줌</td></tr>
+</tbody>
+</table></div>
+<p>이더리움 reentrancy는 이미 많이 연구되었습니다. 다만 이 도구들은 EVM과 synchronous 호출을 대상으로 하므로, Wasm으로 실행되는 샤드 블록체인의 asynchronous 버그에는 그대로 쓸 수 없습니다.</p>
+
+<h2 id="sharded-verification">샤드 블록체인 쪽 기존 검증과 한계</h2>
+<div class="table-wrap"><table>
+<thead><tr><th>누가</th><th>무엇</th><th>한계</th></tr></thead>
+<tbody>
+<tr><td>DFINITY (ICP)</td><td>ckBTC를 TLA+로 손으로 모델링해서 버그를 찾음</td><td>사람이 코드를 보고 다시 짠 모델이라 실제 코드와 다를 수 있음</td></tr>
+<tr><td>NEAR (<code>near/near-tla</code>)</td><td>NEAR 런타임 규칙을 TLA+ 모듈로 제공하고, contract 모델은 사용자가 손으로 작성</td><td>README 스스로 "hand-written abstraction"이라 하고, 반례는 실제 바이너리에서 따로 확인하라고 함</td></tr>
+<tr><td>NEAR AI</td><td>AI로 Lean 증명 생성. 다음 단계로 프로토콜과 핵심 contract에 적용 예정</td><td>contract 검증 결과는 아직 없음 (2026-11 기준)</td></tr>
+</tbody>
+</table></div>
+<ul>
+<li>DFINITY 논문에 따르면, 출시 전에 검토한 ICP 핵심 contract <strong>15개 중 10개</strong>에 중간 이상 심각도의 reentrancy 버그가 있었고 잠재 피해는 수천만 달러였습니다.</li>
+<li>공통 한계: 실제로 실행되는 코드가 아니라 <strong>사람이 만든 모델</strong>을 검사합니다.</li>
+</ul>
+
+<h2 id="summary">정리</h2>
+<div class="table-wrap"><table>
+<thead><tr><th></th><th>이더리움</th><th>샤드 블록체인</th></tr></thead>
+<tbody>
+<tr><td>실행 코드</td><td>EVM 바이트코드</td><td>Wasm (NEAR, ICP)</td></tr>
+<tr><td>contract 간 호출</td><td>synchronous</td><td>asynchronous (receipt + 콜백)</td></tr>
+<tr><td>reentrancy 모양</td><td>호출 도중에 다시 들어옴</td><td>답을 기다리는 사이에 다른 메시지가 끼어듦, 콜백 실패</td></tr>
+<tr><td>실패 시</td><td>자동 롤백</td><td>이미 저장한 변경은 남음</td></tr>
+<tr><td>검증 도구</td><td>많음 (Oyente, Slither, KEVM, SolCMC)</td><td>대부분 손으로 만든 모델 (TLA+)</td></tr>
+</tbody>
+</table></div>
+
+<h2 id="sources">출처</h2>
+<p>모두 2026-11-25에 원문으로 확인했습니다.</p>
+<ul>
+<li>이더리움 노드와 샤딩: <a href="https://ethereum.org/en/developers/docs/nodes-and-clients/">Nodes and clients</a>, <a href="https://ethereum.org/en/roadmap/danksharding/">Danksharding</a>, <a href="https://ethereum-magicians.org/t/a-rollup-centric-ethereum-roadmap/4698">A rollup-centric ethereum roadmap</a></li>
+<li>Solidity: <a href="https://docs.soliditylang.org/en/latest/control-structures.html">Error handling</a>, <a href="https://docs.soliditylang.org/en/latest/security-considerations.html">Security Considerations</a>, <a href="https://scs.owasp.org/sctop10/SC08-ReentrancyAttacks/">OWASP SC08 Reentrancy</a></li>
+<li>The DAO: <a href="https://ethereum.org/videos/dao-hack-ethereum-classic/">ethereum.org</a></li>
+<li>NEAR 구조: <a href="https://docs.near.org/protocol/data-flow/near-data-flow">NEAR Data Flow</a>, <a href="https://docs.near.org/protocol/network/validators">Validators</a>, <a href="https://docs.near.org/smart-contracts/anatomy/crosscontract">Cross-Contract Calls</a>, <a href="https://docs.near.org/protocol/data-flow/token-transfer-flow">Token Transfer Flow</a></li>
+<li>NEAR 보안 문서: <a href="https://docs.near.org/smart-contracts/security/cross-contract-calls/reentrancy">Balance Deduction</a>, <a href="https://docs.near.org/smart-contracts/security/cross-contract-calls/callback-failures">Callbacks can fail</a>, <a href="https://docs.near.org/smart-contracts/security/cross-contract-calls/callback-panics">Do not panic in callbacks</a></li>
+<li>검증 도구: <a href="https://eprint.iacr.org/2016/633">Oyente</a>, <a href="https://arxiv.org/abs/1908.09878">Slither</a>, <a href="https://fsl.cs.illinois.edu/publications/hildenbrandt-saxena-zhu-rodrigues-daian-guth-moore-zhang-park-rosu-2018-csf.html">KEVM</a>, <a href="https://link.springer.com/chapter/10.1007/978-3-031-13185-1_16">SolCMC</a>, <a href="https://github.com/near/near-tla">near-tla</a></li>
+<li>DFINITY: <a href="https://arxiv.org/abs/2506.05932">Combating Reentrancy Bugs on Sharded Blockchains</a></li>
+</ul>
+
+</article>
+<nav class="pager" data-pager aria-label="이전 글과 다음 글"></nav>
+</main>
+<nav class="toc" aria-label="이 글의 목차"></nav>
+</div>
+</body>
+</html>

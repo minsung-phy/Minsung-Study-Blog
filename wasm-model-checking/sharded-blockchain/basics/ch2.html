@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ko" data-root="../../../" data-page="sharded-ch2">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CH2 Reentrancy 버그 · Minsung’s Study Blog</title>
+<meta name="description" content="이더리움의 synchronous reentrancy와 샤드 블록체인의 asynchronous reentrancy가 어떻게 다른지 살펴봅니다.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="../../../assets/site.css">
+<script src="../../../assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<div class="layout">
+<main class="main" id="main">
+<nav class="crumbs" data-crumbs aria-label="현재 위치"></nav>
+<header class="page-head">
+<span class="eyebrow">Sharded Blockchain 기본 개념</span>
+<h1>CH2 Reentrancy 버그</h1>
+<p class="lead">이더리움의 synchronous reentrancy와 샤드 블록체인의 asynchronous reentrancy가 어떻게 다른지 살펴봅니다.</p>
+</header>
+<article class="prose">
+<h2 id="eth-reentrancy">이더리움의 reentrancy 버그</h2>
+<p>은행 contract의 <code>withdraw()</code>가 다음 순서로 되어 있다고 합시다. 공격자의 잔고는 100입니다.</p>
+<ul class="flow">
+<li>① 잔고 확인</li><li class="arrow">→</li><li>② 송금</li><li class="arrow">→</li><li>③ 잔고를 0으로</li>
+</ul>
+<ol class="steps">
+<li><strong>공격자가 <code>withdraw()</code>를 호출합니다.</strong>① 잔고 100이 있으니 통과합니다.</li>
+<li><strong>② 공격자에게 100을 송금합니다.</strong>이더리움에서는 contract에 돈을 보내면 받는 contract의 <code>receive()</code> 함수가 <em>그 자리에서</em> 실행됩니다. 공격자는 <code>receive()</code> 안에 "<code>withdraw()</code> 다시 호출"을 넣어 두었습니다.</li>
+<li><strong><code>withdraw()</code>가 다시 실행됩니다.</strong>③을 아직 하지 않았으니 잔고는 여전히 100이고, 또 통과해서 또 100을 보냅니다. 이것이 반복됩니다.</li>
+<li><strong>반복이 멈춰야 ③이 실행됩니다.</strong>잔고는 0이 되지만, 이미 여러 번 빼 간 뒤입니다.</li>
+</ol>
+<div class="callout key"><span class="callout-title">왜 가능한가: synchronous라서</span>
+<p>② 송금이 공격자의 함수를 부르기 때문에, 첫 번째 <code>withdraw()</code>는 ②에서 멈춘 채 기다립니다. 그 사이 공격자 함수가 <code>withdraw()</code>에 다시 들어옵니다(re-enter). 스레드나 동시 실행이 없어도 생기는 버그입니다.</p></div>
+<ul>
+<li><strong>유명한 사례</strong>: 2016년 6월 The DAO 해킹. reentrancy로 약 360만 ETH(당시 약 $60M)가 빠져나갔습니다. 7월 하드포크로 되돌렸고, 이에 반대한 쪽이 원래 체인을 이어 간 것이 Ethereum Classic입니다.</li>
+<li><strong>막는 법</strong>: Solidity 공식 문서는 <strong>Checks-Effects-Interactions</strong> 패턴을 권합니다. 송금(Interaction) 전에 잔고를 먼저 0으로(Effect) 만드는 것입니다. 추가로 재진입 잠금(OpenZeppelin <code>ReentrancyGuard</code>)을 많이 씁니다.</li>
+</ul>
+
+<h2 id="sharded-reentrancy">샤드 블록체인의 reentrancy 버그</h2>
+<p>asynchronous라서 모양이 다릅니다. 문제는 <strong>"답을 기다리는 사이"</strong>입니다.</p>
+<pre><code>A contract:  1. state 변경 저장   2. B에 메시지 보냄   ...(기다림)...   3. 콜백에서 결과 처리</code></pre>
+<ul>
+<li><strong>기다리는 사이에 다른 메시지가 A를 실행할 수 있습니다.</strong> NEAR 문서는 contract 간 호출과 그 콜백 사이에 contract의 어떤 public 메서드든 실행될 수 있다고 경고합니다. 같은 메서드가 다시 실행될 수도 있습니다.</li>
+<li><strong>B가 실패해도 1번에서 저장한 변경은 되돌아가지 않습니다.</strong> 콜백은 성공이든 실패든 실행되지만, 실패를 제대로 처리하지 않으면 state가 틀어집니다.</li>
+</ul>
+
+<h3>콜백 자체가 실패하면 더 위험하다</h3>
+<p>NEAR 문서 "Callbacks can fail"이 설명하는 경우입니다.</p>
+<ul>
+<li>콜백 자신의 변경만 취소되고, 원래 메서드가 이미 저장한 변경(입금 기록, 발행, 잠금)은 남습니다.</li>
+<li>콜백이 하려던 환불은 아예 일어나지 않습니다.</li>
+<li>콜백을 기다리던 다른 contract는 "실패"를 봅니다.</li>
+<li>실패 원인의 예로 <strong>로그 한도</strong>(호출 하나당 로그 100개, 총 16 KiB)가 직접 나옵니다. <a href="../near/ch2.html">다음 글의 NEAR Intents 사고</a>가 정확히 이 경우입니다.</li>
+</ul>
+<div class="callout warn"><span class="callout-title">프로토콜이 막아 주지 않는다</span>
+<p>NEAR가 asynchronous 호출을 쓰는 이유는 처리량이고, 이 문제는 그 대가로 받아들인 trade-off입니다. 프로토콜 차원의 보호는 없고, 공식 문서가 contract 개발자에게 주의를 주는 정도입니다("Balance Deduction", "Callbacks can fail", "Do not panic in callbacks"). 이더리움식 대응(state 먼저 바꾸기, 잠금)도 그대로는 잘 맞지 않습니다.</p></div>
+
+</article>
+<nav class="pager" data-pager aria-label="이전 글과 다음 글"></nav>
+</main>
+<nav class="toc" aria-label="이 글의 목차"></nav>
+</div>
+</body>
+</html>
