@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="ko" data-root="../../../" data-page="net-rules">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>net.maude 대표 rule 이해하기 · Minsung’s Study Blog</title>
+<meta name="description" content="net.maude에서 다음에 일어날 일을 정하는 rule 7개를 왼쪽·오른쪽·전후 상태로 하나씩 봅니다.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="../../../assets/site.css">
+<script src="../../../assets/site.js" defer></script>
+<style>
+.easy { display: block; margin-top: .2rem; color: var(--ink-2); font-size: .9em; }
+.file-tag { display: inline-block; padding: .05rem .4rem; border-radius: 5px; font-size: .82rem; font-weight: 700; white-space: nowrap; }
+.file-tag.c { background: var(--sunken); color: var(--ink); border: 1px solid var(--line-strong); }
+.file-tag.host { background: var(--amber-soft); color: var(--ink); }
+.file-tag.net { background: var(--accent-soft); color: var(--accent-ink); }
+.prose .walk { margin: .8rem 0 1rem; padding: 0; list-style: none; counter-reset: f; }
+.prose .walk > li { position: relative; display: block; margin: 0; padding: .55rem .6rem .55rem 2.4rem; border-left: 2px solid var(--line-strong); background: none; font-weight: 400; font-size: 1rem; }
+.prose .walk > li + li { border-top: 1px dashed var(--line); }
+.prose .walk > li::before { counter-increment: f; content: counter(f); position: absolute; left: .55rem; top: .6rem; width: 1.3rem; height: 1.3rem; border-radius: 50%; background: var(--surface); border: 1px solid var(--line-strong); font-size: .75rem; text-align: center; line-height: 1.25rem; }
+.prose .walk li .file-tag { margin-right: .3rem; }
+.prose .walk li code { overflow-wrap: anywhere; }
+.terms { margin: 1rem 0; }
+.ba { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .6rem; margin: .8rem 0 1rem; }
+.ba > div { min-width: 0; padding: .7rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.ba > div.after { border-color: var(--accent); }
+.ba h4 { margin: 0 0 .4rem; font-size: .95rem; }
+.ba pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+@media (max-width: 46rem) { .ba { grid-template-columns: minmax(0, 1fr); } }
+.src { margin: .55rem 0 .2rem; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); overflow: hidden; }
+.src-head { padding: .3rem .5rem; border-bottom: 1px solid var(--line); background: var(--sunken); }
+.src-head a { color: inherit; }
+.prose .src pre { margin: 0; border: 0; border-radius: 0; font-size: .82rem; overflow-x: visible; white-space: pre-wrap; }
+.prose .src pre code { white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; }
+.src-note { padding: .45rem .6rem; font-size: .92rem; border-top: 1px dashed var(--line); }
+.src-note ul { margin: .3rem 0 0; padding-left: 1.1rem; }
+.prose .chain { margin: .4rem 0 .6rem; padding-left: 1.2rem; }
+.prose .chain li { margin: .35rem 0; }
+.prose .chain pre { margin: .35rem 0; }
+.prose pre.flow code { white-space: pre; }
+.prose pre.flow { overflow-x: auto; }
+details.check { margin: .6rem 0 1rem; }
+details.check > summary { font-weight: 600; }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<div class="layout">
+<main class="main" id="main">
+<nav class="crumbs" data-crumbs aria-label="현재 위치"></nav>
+<header class="page-head">
+<span class="eyebrow">willemt/raft · 코드 읽기</span>
+<h1>net.maude 대표 rule 이해하기</h1>
+<p class="lead"><code>net.maude</code>의 rule 7개를 하나씩 봅니다. rule마다 왼쪽(무엇을 찾나), 오른쪽(무엇으로 바꾸나), 예제 값을 넣은 전/후만 봅니다.</p>
+<div class="meta"><span class="badge badge-wip">작성 중</span></div>
+</header>
+<article class="prose">
+
+<h2 id="overview">0. 한 줄씩</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th scope="col">rule</th><th scope="col">한 줄</th></tr></thead>
+  <tbody>
+    <tr><th scope="row"><code>tick</code></th><td>서버 하나에서 시간이 흐름 → Raft 실행</td></tr>
+    <tr><th scope="row"><code>deliver</code></th><td>메시지 하나가 도착함 → Raft 실행</td></tr>
+    <tr><th scope="row"><code>client</code></th><td>미리 넣어 둔 요청 하나(<code>submit</code> 또는 <code>snapshot</code>)를 서버에서 실행</td></tr>
+    <tr><th scope="row"><code>drop</code></th><td>메시지 하나가 사라짐</td></tr>
+    <tr><th scope="row"><code>dup</code></th><td>메시지 하나가 두 개가 됨</td></tr>
+    <tr><th scope="row"><code>partition</code></th><td>서버 하나가 끊김. 그 서버와 주고받는 메시지는 도착하지 못하고 네트워크에서 기다림</td></tr>
+    <tr><th scope="row"><code>recover</code></th><td>끊긴 서버가 다시 연결됨</td></tr>
+  </tbody>
+</table></div>
+<p>앞의 세 개는 Raft 프로그램을 실행합니다. 뒤의 네 개(고장)는 메시지나 연결만 바꾸고 Raft 프로그램을 실행하지 않습니다. 고장이 몇 번까지 일어날지는 실행 옵션으로 정하고, 기본값은 0번입니다.</p>
+
+<h2 id="tick">1. <code>tick</code>: 시간이 흐름</h2>
+<pre><code class="language-maude">rl [tick] : world(node(I, I0, H, s T) &amp; S)
+  =&gt; world(afterCall(I, T, run(I0, H, "periodic", CONST(I32, # TICK))) &amp; S) .</code></pre>
+<p><strong>왼쪽: 무엇을 찾나</strong></p>
+<ul>
+  <li><code>node(I, …, s T)</code>: 남은 tick이 1 이상인 서버 <code>I</code>. <code>s T</code>는 <code>T + 1</code>이라는 뜻입니다.</li>
+</ul>
+<p><strong>오른쪽: 무엇으로 바꾸나</strong></p>
+<ul>
+  <li><code>run(…, "periodic", …)</code>: 서버 <code>I</code>의 Raft 프로그램에서 <code>periodic(1000)</code>을 실행합니다.</li>
+  <li><code>afterCall(I, T, …)</code>: 서버를 다시 넣고(남은 tick은 <code>T</code>, 하나 줄어듦), 서버가 보낸 메시지를 <code>msg</code>로 올립니다.</li>
+</ul>
+<p>예제 단계 A로 대입하면 이렇습니다.</p>
+<pre><code>전:  node(1, …, 2) &amp; …
+후:  node(1, …, 1) &amp; msg(1, 2, 1 1 1 0 0, 0) &amp; msg(1, 3, 1 1 1 0 0, 1) &amp; …   ← 서버 1이 보낸 투표 요청</code></pre>
+<details class="check"><summary>확인: 남은 tick이 0인 서버에 <code>tick</code>을 쓸 수 있나요?</summary><p>없습니다. 왼쪽 <code>s T</code>는 1 이상이어야 맞습니다.</p></details>
+
+<h2 id="deliver">2. <code>deliver</code>: 메시지가 도착함</h2>
+<pre><code class="language-maude">crl [deliver] : world(node(I, I0, H, T) &amp; msg(F, I, A, N) &amp; S)
+  =&gt; world(afterCall(I, T, feed(…, F, A)) &amp; S)
+  if link(F, I, S) /\ inOrder(F, I, N, S) /\ free(S) .</code></pre>
+<p><strong>왼쪽: 무엇을 찾나</strong></p>
+<ul>
+  <li><code>node(I, …)</code>: 서버 <code>I</code></li>
+  <li><code>msg(F, I, A, N)</code>: <strong>그 서버 <code>I</code>로 가는</strong> 메시지. 보낸 서버 <code>F</code>, 내용 <code>A</code></li>
+</ul>
+<p><code>I</code>가 양쪽에 똑같이 있어서, 메시지는 받는 서버에만 들어갑니다.</p>
+<p><strong>오른쪽: 무엇으로 바꾸나</strong></p>
+<ul>
+  <li><code>msg</code>가 없습니다. 그래서 메시지가 <strong>사라집니다</strong>(도착했으니까).</li>
+  <li><code>feed(…, F, A)</code>: 서버 <code>I</code>의 Raft 프로그램에 내용 <code>A</code>를 넣어 실행합니다.</li>
+  <li><code>afterCall</code>: tick 때와 똑같습니다. 서버가 보낸 답장을 <code>msg</code>로 올립니다.</li>
+</ul>
+<p>예제 단계 B로 대입하면 이렇습니다.</p>
+<pre><code>전:  node(2, …) &amp; msg(1, 2, 1 1 1 0 0, 0) &amp; …
+후:  node(2, …) &amp; msg(2, 1, 2 1 1, 0) &amp; …      ← 요청은 사라지고, 서버 2의 답장이 생김</code></pre>
+<p><strong><code>if</code> 뒤 조건 세 개</strong></p>
+<p><strong>기본 설정에서는 셋 다 항상 참입니다.</strong> 각각 실행 옵션을 켰을 때만 의미가 생깁니다.</p>
+<ul>
+  <li><code>link</code>: <code>partition</code>으로 끊긴 서버가 있을 때만 막음 (<a href="#partition">6절</a>)</li>
+  <li><code>inOrder</code>: <code>--fifo</code>를 켰을 때만 "보낸 순서대로 도착"을 강제</li>
+  <li><code>free</code>: 예제처럼 순서를 정해 둔 실행(<code>--replay</code>)에서만 막음</li>
+</ul>
+<p><strong>tick과 다른 점은 딱 하나:</strong> tick은 "시간이 흐름"으로 Raft를 실행하고, deliver는 "메시지 도착"으로 Raft를 실행합니다. 둘 다 실행이 끝나면 <code>afterCall</code>입니다.</p>
+<details class="check"><summary>확인: 네트워크에 <code>msg(1, 2, …)</code>와 <code>msg(1, 3, …)</code>이 있습니다. <code>deliver</code>로 할 수 있는 것은? (가) 1→2만 (나) 1→2 또는 1→3, 둘 중 아무거나</summary><p>(나). 예제는 1→2만 따라갔지만, 모델체킹은 둘 다 해 봅니다.</p></details>
+
+<h2 id="client">3. <code>client</code>: 클라이언트 요청</h2>
+<pre><code class="language-maude">rl [client] : world(node(I, I0, H, T) &amp; client(I, K, A) &amp; S)
+  =&gt; world(afterCall(I, T, run(I0, H, K, args(A))) &amp; S) .</code></pre>
+<p><strong>왼쪽: 무엇을 찾나</strong></p>
+<ul>
+  <li><code>node(I, …)</code>: 서버 <code>I</code></li>
+  <li><code>client(I, K, A)</code>: 그 서버에 넣을 요청. <code>K</code>는 실행할 함수 이름, <code>A</code>는 인자. 실행 옵션 <code>--client 1:submit:5</code>로 미리 넣어 둡니다.</li>
+</ul>
+<p><strong>오른쪽: 무엇으로 바꾸나</strong></p>
+<ul>
+  <li><code>client(…)</code>가 없습니다. 요청은 한 번 쓰면 <strong>사라집니다</strong>.</li>
+  <li><code>run(…, K, …)</code>: 서버 <code>I</code>에서 함수 <code>K</code>를 실행합니다. 그다음 <code>afterCall</code>은 tick과 같습니다.</li>
+</ul>
+<p>실행할 수 있는 요청은 두 가지입니다.</p>
+<ul>
+  <li><code>submit(값)</code>: 로그에 값 하나를 추가해 달라는 요청. 리더가 아니면 Raft가 거절합니다.</li>
+  <li><code>snapshot()</code>: 커밋된 로그를 스냅샷으로 압축합니다.</li>
+</ul>
+<pre><code>전:  node(1, …) &amp; client(1, "submit", 5) &amp; …
+후:  node(1, …) &amp; …   (+ submit이 보낸 msg가 있으면 그것)    ← 요청은 사라짐</code></pre>
+<details class="check"><summary>확인: 요청이 언제 실행되나요? (가) 처음에 바로 (나) 요청이 남아 있는 동안 아무 때나</summary><p>(나). 요청이 남아 있으면 매 걸음 <code>client</code>도 고를 수 있는 후보라서, 모델체킹은 리더가 되기 전·후 등 모든 시점을 해 봅니다.</p></details>
+
+<h2 id="drop">4. <code>drop</code>: 메시지 유실</h2>
+<pre><code class="language-maude">rl [drop] : world(msg(F, I, A, N) &amp; drops(s T) &amp; S) =&gt; world(drops(T) &amp; S) .</code></pre>
+<ul>
+  <li><strong>왼쪽:</strong> 아무 메시지 하나, 그리고 남은 유실 횟수 <code>drops</code>가 1 이상</li>
+  <li><strong>오른쪽:</strong> 메시지가 없어지고, 남은 횟수가 하나 줄어듦</li>
+</ul>
+<pre><code>전:  msg(1, 2, 1 1 1 0 0, 0) &amp; drops(1)
+후:  drops(0)                                ← 서버 2는 이 요청을 영원히 못 받음</code></pre>
+<p>Raft 프로그램은 실행하지 않습니다. 서버는 메시지가 사라진 걸 모릅니다.</p>
+
+<h2 id="dup">5. <code>dup</code>: 메시지 중복</h2>
+<pre><code class="language-maude">rl [dup] : world(msg(F, I, A, N) &amp; dups(s T) &amp; S)
+  =&gt; world(msg(F, I, A, N) &amp; msg(F, I, A, N) &amp; dups(T) &amp; S) .</code></pre>
+<ul>
+  <li><strong>왼쪽:</strong> 아무 메시지 하나, 그리고 남은 중복 횟수 <code>dups</code>가 1 이상</li>
+  <li><strong>오른쪽:</strong> 같은 메시지가 두 개가 되고, 남은 횟수가 하나 줄어듦</li>
+</ul>
+<pre><code>전:  msg(1, 2, 1 1 1 0 0, 0) &amp; dups(1)
+후:  msg(1, 2, 1 1 1 0 0, 0) &amp; msg(1, 2, 1 1 1 0 0, 0) &amp; dups(0)</code></pre>
+<p>두 개는 따로따로 <code>deliver</code>됩니다. 그래서 서버 2가 같은 요청을 두 번 받을 수 있고, 두 번째가 한참 뒤에 올 수도 있습니다.</p>
+
+<h2 id="partition">6. <code>partition</code>, <code>recover</code>: 연결 끊김과 복구</h2>
+<pre><code class="language-maude">crl [partition] : world(node(I, I0, H, T) &amp; parts(s F) &amp; S)
+  =&gt; world(node(I, I0, H, T) &amp; parts(F) &amp; parted(I) &amp; S)
+  if not isParted(S) .
+rl [recover] : world(parted(I) &amp; cures(s F) &amp; S) =&gt; world(cures(F) &amp; S) .</code></pre>
+<p><strong><code>partition</code></strong></p>
+<ul>
+  <li><strong>왼쪽:</strong> 서버 <code>I</code> 하나, 남은 끊김 횟수 <code>parts</code>가 1 이상. 조건: 이미 끊긴 서버가 없어야 함 (한 번에 한 서버만)</li>
+  <li><strong>오른쪽:</strong> 표시 <code>parted(I)</code>가 생김 = "서버 <code>I</code>가 끊겼다"</li>
+</ul>
+<p><strong><code>recover</code></strong></p>
+<ul>
+  <li><strong>왼쪽:</strong> 표시 <code>parted(I)</code>, 남은 복구 횟수 <code>cures</code>가 1 이상</li>
+  <li><strong>오른쪽:</strong> 표시가 사라짐 = 다시 연결됨</li>
+</ul>
+<p><strong>끊기면 무엇이 달라지나:</strong> <code>deliver</code>의 <code>link</code> 조건이 거짓이 되어, 끊긴 서버와 다른 서버 사이의 메시지는 <code>deliver</code>할 수 없습니다. 메시지는 지워지지 않고 네트워크에서 기다리다가, <code>recover</code> 뒤에 도착할 수 있습니다.</p>
+<pre><code>서버 1이 끊김 (parted(1)):
+  msg(1, 2, …)  → deliver 불가 (서버 1에서 나감)
+  msg(2, 1, …)  → deliver 불가 (서버 1로 들어감)
+  msg(2, 3, …)  → deliver 가능 (서버 1과 상관없음)</code></pre>
+<details class="check"><summary>확인: 서버 2가 끊긴 상태에서 <code>msg(1, 3, …)</code>을 <code>deliver</code>할 수 있나요?</summary><p>있습니다. 서버 1과 3 모두 서버 2가 아니라서 끊김과 상관없습니다.</p></details>
+
+<h2 id="end">7. 정리</h2>
+<ul>
+  <li>모든 rule은 같은 모양입니다: <strong>왼쪽 모양을 상태에서 찾으면, 그 부분을 오른쪽으로 바꿉니다.</strong> 나머지 <code>S</code>는 그대로입니다.</li>
+  <li><code>tick</code>, <code>deliver</code>, <code>client</code>는 Raft를 실행하고 <code>afterCall</code>로 끝납니다.</li>
+  <li><code>drop</code>, <code>dup</code>, <code>partition</code>, <code>recover</code>는 메시지나 연결만 바꾸고, 정해 둔 횟수만큼만 일어납니다.</li>
+  <li>모델체킹은 매 걸음 쓸 수 있는 rule을 <strong>전부</strong> 따로 해 봅니다.</li>
+</ul>
+<p>예제의 흐름은 <a href="net-begin.html">예제 따라가기</a>, 파일 전체는 <a href="net.html">net.maude 읽기</a>에 있습니다.</p>
+</article>
+
+<nav class="pager" data-pager aria-label="이전 글과 다음 글"></nav>
+</main>
+<nav class="toc" aria-label="이 글의 목차"></nav>
+</div>
+</body>
+</html>

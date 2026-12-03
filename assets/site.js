@@ -20,6 +20,7 @@ const TREE = [
       ]},
       { id: "willemt", title: "willemt/raft", href: "wasm-model-checking/raft/willemt-raft/index.html", desc: "C로 구현된 Raft 라이브러리를 하네스와 함께 Wasm으로 빌드하고, Maude 네트워크 모델과 연결합니다.", status: "wip", children: [
         { id: "net-begin-example", title: "예제 따라가기: 투표 요청 한 번 왕복", href: "wasm-model-checking/raft/willemt-raft/net-begin.html", desc: "서버 1의 투표 요청 하나가 willemt-log.c, host.maude, net.maude를 거쳐 서버 2에 도착하고, 서버 1이 리더가 될 때까지 실제 실행 값으로 따라갑니다.", status: "wip" },
+        { id: "net-rules", title: "net.maude 대표 rule 이해하기", href: "wasm-model-checking/raft/willemt-raft/net-rules.html", desc: "다음에 일어날 일을 정하는 rule 7개(tick, deliver, client, drop, dup, partition, recover)를 예제 상태로 하나씩 봅니다.", status: "wip" },
         { id: "willemt-log", title: "willemt-log.c 읽기", href: "wasm-model-checking/raft/willemt-raft/willemt-log.html", desc: "willemt-log.c가 하는 일을 살펴보고, 받은 투표 요청이 Raft 함수에 전달되는 코드를 읽습니다.", status: "wip" },
         { id: "driver-maude", title: "driver.maude 읽기", href: "wasm-model-checking/raft/willemt-raft/driver.html", desc: "export 호출을 Wasm 의미론으로 실행하고, import를 만나면 host.maude에 넘겨 결과를 다시 끼워 넣는 과정을 실제 실행 값으로 읽습니다.", status: "wip" },
         { id: "host-maude", title: "host.maude 읽기", href: "wasm-model-checking/raft/willemt-raft/host.html", desc: "Raft가 바깥에 맡기는 일(import 10개)을 운영체제 대신 Maude가 처리하는 방법을 실제 프로그램과 비교하며 읽습니다.", status: "wip" },
@@ -194,5 +195,123 @@ const STATUS_LABEL = { done: "정리 완료", wip: "작성 중", planned: "작�
     w.className = "table-wrap";
     t.replaceWith(w);
     w.append(t);
+  });
+  /* ---------- 코드 색칠: C, Maude, 셸 ----------
+     <pre><code>의 글자 노드만 바꿔서 줄 번호, 줄 앵커(id), 링크는 그대로 둡니다.
+     언어는 class="language-c|maude|shell"이 있으면 그것을, 없으면 내용으로 고릅니다.
+     language-text이거나 어느 쪽인지 모르면 색칠하지 않습니다. */
+  const ID = "[A-Za-z_][A-Za-z0-9_]*";
+  const HL_RULES = {
+    c: [
+      [/\/\*/y, "com", "block"],
+      [/\/\/[^\n]*/y, "com"],
+      [/"(?:\\.|[^"\\\n])*"/y, "str"],
+      [/'(?:\\.|[^'\\\n])*'/y, "str"],
+      [/#\s*[a-z]+/y, "pre"],
+      [/\b(?:if|else|for|while|do|switch|case|default|break|continue|return|goto|sizeof|typedef|struct|union|enum|static|const|extern|volatile|inline|unsigned|signed|assert)\b/y, "kw"],
+      [/\b(?:void|int|long|short|char|float|double|bool|[a-z_][a-z0-9_]*_t)\b/y, "type"],
+      [/\b[A-Z][A-Z0-9_]{2,}\b/y, "const"],
+      [/\b(?:0x[0-9a-fA-F]+|\d+)[uUlL]*\b/y, "num"],
+      [new RegExp(ID + "(?=\\s*\\()", "y"), "fn"],
+      [new RegExp(ID, "y"), null],
+    ],
+    maude: [
+      [/(?:---|\*\*\*)[^\n]*/y, "com"],
+      [/"(?:\\.|[^"\\\n])*"/y, "str"],
+      [/\[[A-Za-z][\w-]*\](?=\s*:)/y, "label"],
+      [/'[A-Za-z_][\w-]*/y, "const"],
+      [/\b(?:f?mod|f?th|view|endf?m|endf?th|endv|is|protecting|including|extending|sorts?|subsorts?|ops?|vars?|c?eq|c?rl|c?mb|if|owise|load|sload|red|reduce|rew|rewrite|frew|search|such|that|in|set|show|print|quit|then|else|fi|and|or|not)\b/y, "kw"],
+      [/\b(?:ctor|assoc|comm|idem|id|frozen|memo|special|strat|prec|gather|format|nonexec|iter|ditto|label|unbounded)\b/y, "attr"],
+      [/=>|:=|=\/=|==|\/\\|~>|->|\|=|<>|\[\]/y, "op"],
+      [/\b\d+\b/y, "num"],
+      [/[a-z][A-Za-z0-9_-]*(?=\()/y, "fn"],
+      [/[A-Z][A-Za-z0-9_-]*(?::[A-Z][A-Za-z0-9_\[\]-]*)?/y, "type"],
+      [/[a-z][A-Za-z0-9_-]*/y, null],
+    ],
+    shell: [
+      [/#[^\n]*/y, "com"],
+      [/"(?:\\.|[^"\\\n])*"|'[^'\n]*'/y, "str"],
+      [/--?[A-Za-z][\w-]*/y, "attr"],
+      [/\b\d+\b/y, "num"],
+      [/[A-Za-z_.\/][\w.\/-]*/y, null],
+    ],
+  };
+
+  function guessLang(code) {
+    const m = (code.className.match(/language-(\w+)/) || [])[1];
+    if (m) return m === "sh" || m === "bash" ? "shell" : m;
+    const head = code.closest(".src")?.querySelector(".src-head")?.textContent || "";
+    if (/\.maude\b/.test(head)) return "maude";
+    if (/\.c\b/.test(head)) return "c";
+    const summary = code.closest(".full-source")?.querySelector("summary")?.textContent || "";
+    if (/\.maude\b/.test(summary)) return "maude";
+    if (/\.c\b/.test(summary)) return "c";
+    const rows = code.querySelectorAll(".line");
+    const lines = (rows.length ? [...rows].map(r => (r.querySelector(".source") || r).textContent) : code.textContent.split("\n"))
+      .map(l => l.trim()).filter(Boolean);
+    let maude = 0, c = 0, shell = 0;
+    for (const l of lines) {
+      if (/^(c?eq|c?rl|ops?|vars?|sorts?|subsorts?|f?mod|endf?m|protecting|including|s?load|red|search|---)\b/.test(l) || /\s\.$/.test(l)) maude++;
+      if (/[;{}]$/.test(l) || /^(#include|#define|\/\*|\/\/|static|int|void|return|if|for|case|switch|EXPORT|IMPORT|struct)\b/.test(l)) c++;
+      if (/^(python3?|maude|git|cd|ls|make|clang|\.\/)\b/.test(l)) shell++;
+    }
+    const best = Math.max(maude, c, shell);
+    if (best === 0) return null;
+    return best === maude ? "maude" : best === c ? "c" : "shell";
+  }
+
+  function paint(code, lang) {
+    const rules = HL_RULES[lang];
+    if (!rules) return;
+    const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT, {
+      acceptNode: n => n.parentElement.closest(".num, .hl") ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT,
+    });
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    let inBlock = false;   /* inside a C block comment that started in an earlier text node */
+    for (const node of nodes) {
+      const s = node.data, frag = document.createDocumentFragment();
+      let i = 0, plain = "";
+      const flush = () => { if (plain) { frag.append(plain); plain = ""; } };
+      const emit = (text, cls) => {
+        if (!cls) { plain += text; return; }
+        flush();
+        const span = document.createElement("span");
+        span.className = "hl hl-" + cls;
+        span.textContent = text;
+        frag.append(span);
+      };
+      while (i < s.length) {
+        if (inBlock) {
+          const end = s.indexOf("*/", i);
+          const j = end < 0 ? s.length : end + 2;
+          emit(s.slice(i, j), "com");
+          if (end >= 0) inBlock = false;
+          i = j;
+          continue;
+        }
+        let hit = false;
+        for (const [re, cls, mode] of rules) {
+          re.lastIndex = i;
+          const m = re.exec(s);
+          if (!m || !m[0]) continue;
+          if (mode === "block") { inBlock = true; break; }
+          emit(m[0], cls);
+          i += m[0].length;
+          hit = true;
+          break;
+        }
+        if (inBlock || hit) continue;
+        emit(s[i], null);
+        i++;
+      }
+      flush();
+      if (frag.childNodes.length !== 1 || frag.firstChild.nodeType !== 3) node.replaceWith(frag);
+    }
+  }
+
+  document.querySelectorAll(".prose pre > code").forEach(code => {
+    const lang = guessLang(code);
+    if (lang && lang !== "text") { code.dataset.lang = lang; paint(code, lang); }
   });
 })();

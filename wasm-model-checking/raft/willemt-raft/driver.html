@@ -130,7 +130,7 @@
   </tbody>
 </table>
 </div>
-<p><code>net.maude</code>의 <code>commit</code>은 이 중 마지막 셋(<code>done</code>, <code>stopped</code>, <code>unsupported</code>)만 받습니다. 그 사이의 <code>running</code>은 <code>atomic</code>이 끝까지 돌려서 밖에서는 보이지 않습니다.</p>
+<p><code>net.maude</code>의 <code>afterCall</code>은 이 중 마지막 셋(<code>done</code>, <code>stopped</code>, <code>unsupported</code>)만 받습니다. 그 사이의 <code>running</code>은 <code>atomic</code>이 끝까지 돌려서 밖에서는 보이지 않습니다.</p>
 
 <h2 id="rules">3. rule과 식 표</h2>
 <div class="table-wrap">
@@ -163,7 +163,7 @@
   <li><span class="file-tag wasm">semantics/</span> Wasm 명령어가 실행됩니다. <code>periodic</code> → <code>raft_periodic</code> → … Raft 라이브러리 코드 전체가 여기서 돕니다.</li>
   <li><span class="file-tag drv">driver.maude</span> 다음 명령어가 import 호출이면 <code>[host-call]</code>이 끼어듭니다. 이 호출 한 번에 import 9개를 차례로 만났습니다(아래 표).</li>
   <li><span class="file-tag drv">driver.maude</span> 마지막 명령어까지 끝나면 <code>[return]</code> → <code>done(ready(…), 반환값)</code>.</li>
-  <li><span class="file-tag net">net.maude</span> <code>commit</code>이 <code>done</code>을 받아 <code>OUT</code>을 <code>msg</code>로 옮깁니다.</li>
+  <li><span class="file-tag net">net.maude</span> <code>afterCall</code>이 <code>done</code>을 받아 <code>OUT</code>을 <code>msg</code>로 옮깁니다.</li>
 </ol>
 
 <div class="table-wrap">
@@ -205,7 +205,7 @@
 <table>
   <thead><tr><th scope="col">무슨 일</th><th scope="col">결과</th><th scope="col">보낸 메시지는?</th></tr></thead>
   <tbody>
-    <tr><th scope="row"><code>shutdown</code> import<br>(Raft가 <code>RAFT_ERR_SHUTDOWN</code>)</th><td><code>hostStop("RAFT_ERR_SHUTDOWN")</code> → <code>stopped(기록, …)</code></td><td>남음. <code>stopped</code>가 그 순간의 기록(<code>OUT</code> 포함)을 들고 있어서 <code>commit</code>이 <code>msg</code>로 옮깁니다.</td></tr>
+    <tr><th scope="row"><code>shutdown</code> import<br>(Raft가 <code>RAFT_ERR_SHUTDOWN</code>)</th><td><code>hostStop("RAFT_ERR_SHUTDOWN")</code> → <code>stopped(기록, …)</code></td><td>남음. <code>stopped</code>가 그 순간의 기록(<code>OUT</code> 포함)을 들고 있어서 <code>afterCall</code>이 <code>msg</code>로 옮깁니다.</td></tr>
     <tr><th scope="row">Wasm trap<br>(예: <code>__builtin_trap()</code>)</th><td><code>[trap]</code> → <code>stopped(기록, "Wasm trap", …)</code></td><td>남음 (같은 이유)</td></tr>
     <tr><th scope="row">모델 없는 import</th><td><code>hostUnsupported</code> → <code>unsupported(…)</code></td><td>버림. 결과를 믿을 수 없는 실행이라 <code>trapped(I, "unsupported …")</code>로만 남깁니다.</td></tr>
   </tbody>

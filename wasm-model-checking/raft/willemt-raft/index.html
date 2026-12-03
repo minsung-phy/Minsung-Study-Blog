@@ -63,7 +63,7 @@
             icHost(RH-R, RH-C, RH-CS), RH-MEM)
   = rhOk(rhSend(RH-R, "w", RH-T, nil), RH-MEM, nil) .</code></pre>
             <p>호출 인자 <code>2</code>가 <code>RH-T</code>에 들어갑니다. <code>rhSend</code>는 서버의 호스트 상태인 <code>RH-R</code>에서 <code>OUT</code>을 찾아 메시지를 추가합니다. <code>"w"</code>는 이 방식으로 숫자를 주고받는 메시지의 종류이며 <code>nil</code>은 빈 내용입니다. 실제 코드는 <code>raft-host.maude</code> 35–39줄과 87–90줄에 있습니다.</p>
-            <p><code>raft-net.maude</code> 103–106줄의 <code>commit</code>이 호출 결과와 전송 대기 메시지를 전체 상태에 반영합니다. 118–120줄의 <code>[deliver-bytes]</code>가 적용되면 2번 서버의 <code>recv_words</code>와 <code>recv_end</code>가 호출됩니다. 여기서 <code>commit</code>은 Maude에서 붙인 함수 이름입니다.</p>
+            <p><code>raft-net.maude</code> 103–106줄의 <code>afterCall</code>이 호출 결과와 전송 대기 메시지를 전체 상태에 반영합니다. 118–120줄의 <code>[deliver-bytes]</code>가 적용되면 2번 서버의 <code>recv_words</code>와 <code>recv_end</code>가 호출됩니다. 여기서 <code>afterCall</code>은 Maude에서 붙인 함수 이름입니다.</p>
           </details></section>
 <h2 id="code">이어서 읽을 글</h2>
 <div data-children="willemt">
