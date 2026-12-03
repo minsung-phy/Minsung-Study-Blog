@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ko" data-root="../../" data-page="crdt-basics">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>1. CRDT 기본 개념 · Minsung’s Study Blog</title>
+<meta name="description" content="CRDT가 무엇인지, Raft와 무엇이 다른지, 업데이트가 순서를 건너뛰어 올 때 어떻게 되는지, 어떤 버그가 생기는지 살펴봅니다.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="../../assets/site.css">
+<script src="../../assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<div class="layout">
+<main class="main" id="main">
+<nav class="crumbs" data-crumbs aria-label="현재 위치"></nav>
+<header class="page-head">
+<span class="eyebrow">CRDT</span>
+<h1>1. CRDT 기본 개념</h1>
+<p class="lead">CRDT가 무엇인지, Raft와 무엇이 다른지, 업데이트가 순서를 건너뛰어 올 때 어떻게 되는지, 어떤 버그가 생기는지 살펴봅니다.</p>
+<div class="meta"><span class="badge badge-wip">작성 중</span></div>
+</header>
+<article class="prose">
+
+<h2 id="terms">먼저 알아야 할 것</h2>
+<table>
+<thead><tr><th>말</th><th>뜻</th></tr></thead>
+<tbody>
+<tr><td>복사본 (replica)</td><td>같은 문서를 서버(또는 사용자)마다 하나씩 가진 것</td></tr>
+<tr><td>업데이트</td><td>한 복사본에서 고친 내용. 다른 복사본들에 메시지로 보냄</td></tr>
+<tr><td>동시 편집</td><td>두 복사본이 서로의 업데이트를 받기 전에 각자 고친 것</td></tr>
+<tr><td>수렴</td><td>같은 업데이트들을 다 받았으면, 받은 순서와 상관없이 모든 복사본이 같은 내용</td></tr>
+</tbody>
+</table>
+<p><strong>CRDT (Conflict-free Replicated Data Type)</strong>는 수렴을 보장하도록 만든 자료구조입니다.</p>
+
+<h2 id="vs-raft">Raft와 무엇이 다른가</h2>
+<table>
+<thead><tr><th></th><th>Raft</th><th>CRDT</th></tr></thead>
+<tbody>
+<tr><td>리더</td><td>있음. 리더가 순서를 정함</td><td>없음</td></tr>
+<tr><td>고치기</td><td>리더에 보내고, 과반이 적어야 확정</td><td>자기 복사본에서 바로 고치고 나중에 전달</td></tr>
+<tr><td>메시지 순서</td><td>리더가 정한 순서로 적용</td><td>아무 순서로 도착해도 결과가 같아야 함</td></tr>
+<tr><td>목표</td><td>모든 서버의 로그가 같음</td><td>다 받으면 모든 복사본이 같음</td></tr>
+</tbody>
+</table>
+
+<h2 id="example">예</h2>
+<p>A, B 두 복사본이 문서 "X"를 갖고 있습니다.</p>
+<table>
+<thead><tr><th>순서</th><th>일어나는 일</th><th>A</th><th>B</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>A가 끝에 "1"을 붙임 → 업데이트 u1</td><td>"X1"</td><td>"X"</td></tr>
+<tr><td>2</td><td>동시에 B가 끝에 "2"를 붙임 → 업데이트 u2</td><td>"X1"</td><td>"X2"</td></tr>
+<tr><td>3</td><td>A가 u2를 받음</td><td>"X12"</td><td>"X2"</td></tr>
+<tr><td>4</td><td>B가 u1을 받음</td><td>"X12"</td><td>"X12" ✅</td></tr>
+</tbody>
+</table>
+<p>같은 위치에 동시에 붙였는데도 둘 다 "X12"가 됩니다.</p>
+<p>CRDT는 업데이트마다 고유 ID(누가, 몇 번째)를 붙이고, 겹치면 ID로 순서를 정합니다. 예를 들어 A의 것이 먼저입니다. 그래서 어느 쪽에서 합쳐도 같은 결과가 나옵니다.</p>
+
+<h2 id="pending">업데이트가 순서를 건너뛰어 올 때</h2>
+<p>A가 문서를 세 번 고쳐서 업데이트 u1, u2, u3을 만들었다고 합시다. u2는 u1을 고친 결과 위에서 만든 업데이트입니다. 그래서 u1이 적용되어 있어야 u2를 적용할 수 있습니다. u3도 마찬가지로 u2가 먼저 있어야 합니다.</p>
+<p>네트워크에서는 보낸 순서대로 도착한다는 보장이 없습니다. B에 u2가 u1보다 먼저 올 수 있습니다.</p>
+<ol>
+<li>B가 u2를 받습니다. u1이 아직 없어서 u2를 바로 적용하지 못합니다. 그래서 u2를 따로 보관해 둡니다. 이것을 <strong>보류(pending)</strong>라고 합니다.</li>
+<li>나중에 u1이 도착합니다. B는 u1을 적용합니다.</li>
+<li>이제 u2를 적용할 수 있으므로, 보관해 둔 u2도 이어서 적용합니다.</li>
+</ol>
+<p>정상이라면 u1, u2, u3을 모두 받은 뒤에는 두 가지가 성립해야 합니다.</p>
+<ul>
+<li>보류된 업데이트가 하나도 남지 않습니다.</li>
+<li>B의 문서 내용이 A의 문서 내용과 같습니다. 이것을 <strong>수렴(convergence)</strong>이라고 합니다.</li>
+</ul>
+
+<h2 id="bugs">버그는 어떤 모양인가</h2>
+<p>CRDT 버그는 크게 두 가지입니다.</p>
+
+<h3>1. 수렴하지 않는다 (safety)</h3>
+<p>업데이트를 다 받았는데도 복사본끼리 내용이 다른 경우입니다. 받은 순서에 따라 생깁니다.</p>
+<ul>
+<li>예 1: 업데이트를 모두 받았는데 보류된 업데이트가 남아 있습니다.</li>
+<li>예 2: 업데이트를 모두 받았는데 B의 내용이 A와 다릅니다.</li>
+</ul>
+<p>이런 버그는 "다 받은 상태"를 하나 찾아서, 그 상태에서 내용이 다르면 바로 반례가 됩니다.</p>
+
+<h3>2. 끝나지 않는다 (liveness)</h3>
+<p>실제 시스템에서는 복사본들이 동기화(sync)라는 과정을 거칩니다. 서로 "나는 여기까지 받았어"라는 메시지를 주고받고, 상대에게 없는 업데이트를 보내 줍니다. 두 쪽이 똑같아지면 동기화가 끝납니다.</p>
+<p>이 과정에도 버그가 있을 수 있습니다.</p>
+<ul>
+<li>예: A와 B가 메시지를 계속 주고받는데, 영원히 "다 맞췄다"에 도달하지 못합니다.</li>
+</ul>
+<p>이런 버그는 상태 하나를 보고는 알 수 없습니다. 어느 시점을 보든 "아직 동기화 중"일 뿐이기 때문입니다. "언젠가 반드시 동기화가 끝난다"는 성질을 무한히 이어지는 실행 전체에 대해 확인해야 합니다. 이것을 <strong>liveness</strong>라고 하고, LTL 모델 체킹으로 검사합니다.</p>
+
+<h2 id="why-mc">왜 모델 체킹인가</h2>
+<p>두 버그 모두 특정 순서에서만 나타납니다. 테스트는 사람이 정한 몇 가지 순서만 실행하므로 그 순서를 놓칠 수 있습니다. 모델 체킹은 가능한 순서를 모두 탐색합니다.</p>
+<ul>
+<li><strong>수렴(safety):</strong> 수렴하지 않는 상태가 하나라도 있는지 찾습니다 (search).</li>
+<li><strong>끝남(liveness):</strong> 동기화가 영원히 끝나지 않는 실행이 하나라도 있는지 찾습니다 (LTL).</li>
+</ul>
+
+</article>
+<nav class="pager" data-pager aria-label="이전 글과 다음 글"></nav>
+</main>
+<nav class="toc" aria-label="이 글의 목차"></nav>
+</div>
+</body>
+</html>
