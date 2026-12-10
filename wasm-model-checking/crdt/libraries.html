@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="ko" data-root="../../" data-page="crdt-libraries">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>2. yrs, automerge, loro · Minsung’s Study Blog</title>
+<meta name="description" content="CRDT 라이브러리가 하는 일, yrs·automerge·loro가 무엇인지, 앞선 업데이트가 있는지 어떻게 아는지 살펴봅니다.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="../../assets/site.css">
+<script src="../../assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<div class="layout">
+<main class="main" id="main">
+<nav class="crumbs" data-crumbs aria-label="현재 위치"></nav>
+<header class="page-head">
+<span class="eyebrow">CRDT</span>
+<h1>2. yrs, automerge, loro</h1>
+<p class="lead">CRDT 라이브러리가 하는 일, yrs·automerge·loro가 무엇인지, 앞선 업데이트가 있는지 어떻게 아는지 살펴봅니다.</p>
+<div class="meta"><span class="badge badge-wip">작성 중</span></div>
+</header>
+<article class="prose">
+
+<h2 id="library">2-1. CRDT 라이브러리가 하는 일</h2>
+<p>메모 앱을 만든다고 합시다. 사용자가 노트북과 휴대폰에서 같은 메모를 씁니다.</p>
+<ul>
+<li>노트북에서 "장보기: 우유"에 ", 계란"을 붙입니다.</li>
+<li>인터넷이 끊긴 휴대폰에서 같은 메모에 ", 빵"을 붙입니다.</li>
+<li>나중에 둘 다 인터넷에 연결됩니다.</li>
+</ul>
+<p>앱은 두 수정을 합쳐야 합니다. 한쪽을 버리면 사용자가 쓴 내용이 사라집니다. 합치는 방법이 기기마다 다르면 두 기기의 내용이 달라집니다 (1번에서 본 "수렴 실패").</p>
+<p>이 합치기를 앱 개발자가 직접 짜기는 어렵습니다. 그래서 CRDT를 미리 구현한 <strong>라이브러리</strong>를 가져다 씁니다. yrs, automerge, loro가 그런 라이브러리입니다.</p>
+
+<h3>실제로 어떻게 쓰나 (yrs 예)</h3>
+<p>우리 하네스(<code>rust/yrs/src/lib.rs</code>)에서 yrs를 쓰는 코드입니다. 복사본 A가 글자 하나를 넣고, B가 그것을 받는 과정입니다.</p>
+<pre><code>// A에서
+let a = doc.get_or_insert_text("a");          // ① 복사본 A(문서)에서 "a" 부분을 가져온다
+a.insert(txn, 0, "A");                        // ② 가져온 "a" 부분의 맨 앞에 "A"를 넣는다
+let bytes = txn.encode_update_v1();           // ③ 고친 내용을 업데이트(바이트)로 만든다
+// ④ bytes를 B에 보낸다 (앱이 할 일)
+// B에서
+txn.apply_update(Update::decode_v1(&amp;bytes));  // ⑤ 받은 업데이트를 적용한다</code></pre>
+<p>정리하면 이렇습니다.</p>
+<table>
+<thead><tr><th>누가</th><th>하는 일</th></tr></thead>
+<tbody>
+<tr><td>라이브러리</td><td>문서 보관, 고치기, 업데이트 만들기, 받은 업데이트 합치기, <strong>보류 처리</strong> (①②③⑤)</td></tr>
+<tr><td>앱</td><td>업데이트 바이트를 네트워크로 보내고 받기 (④)</td></tr>
+</tbody>
+</table>
+<p>1번에서 본 업데이트, 보류, 수렴이 전부 라이브러리 안에서 일어납니다. 그래서 라이브러리에 버그가 있으면 그 라이브러리를 쓰는 앱 전부가 영향을 받습니다.</p>
+<p>우리 모델 체킹에서는 ①②③⑤가 Wasm으로 빌드한 실제 yrs 코드로 돌고, ④만 Maude가 맡습니다. Maude는 "언제, 어떤 순서로 도착하나"를 전부 탐색합니다.</p>
+
+<h2 id="yrs">2-2. Yjs와 yrs</h2>
+<ul>
+<li><strong>Yjs</strong>: JavaScript로 짠 CRDT 라이브러리입니다. 웹에서 여러 사람이 같은 글을 동시에 고치는 편집기를 만들 때 많이 씁니다. 예를 들어 JupyterLab의 실시간 공동 편집이 Yjs를 씁니다.</li>
+<li><strong>yrs</strong>: Yjs를 Rust로 다시 짠 것입니다. 이름은 Y + rs(Rust)입니다.
+<ul>
+<li>Yjs와 업데이트 바이트 형식이 같습니다. 그래서 JavaScript 쪽(Yjs)과 Rust 쪽(yrs)이 서로 업데이트를 주고받을 수 있습니다 (README).</li>
+<li>Rust로 짰기 때문에 다른 언어에도 붙일 수 있습니다. Python(pycrdt), Ruby, Swift, C 등에 쓰고, 웹에서는 Wasm으로 빌드한 <code>ywasm</code>을 씁니다.</li>
+</ul></li>
+</ul>
+
+<h2 id="automerge">2-3. automerge와 local-first</h2>
+<ul>
+<li><strong>local-first</strong>: 데이터를 서버가 아니라 <strong>내 기기에 먼저</strong> 저장하는 앱 방식입니다.
+<ul>
+<li>보통 웹 앱(예: Google Docs)은 데이터가 서버에 있습니다. 인터넷이 끊기면 못 고치거나 제한됩니다.</li>
+<li>local-first 앱은 내 기기의 복사본을 바로 고치고, 인터넷이 되면 다른 기기와 맞춥니다. 위의 메모 앱 예가 이 방식입니다.</li>
+<li>이 이름은 Ink &amp; Switch라는 연구소가 2019년 글에서 정리한 것입니다.</li>
+</ul></li>
+<li><strong>automerge</strong>: Ink &amp; Switch가 local-first 앱을 위해 만든 CRDT 라이브러리입니다.
+<ul>
+<li>핵심은 Rust로 짰고, JavaScript 패키지 안에서는 Wasm으로 빌드한 것이 돌아갑니다.</li>
+<li>README가 내세우는 세 가지는 CRDT 구현, 압축 저장 형식, <strong>동기화(sync) 프로토콜</strong>입니다.</li>
+<li>동기화 프로토콜은 "나는 여기까지 갖고 있어"를 주고받아서 상대에게 없는 업데이트만 보내는 과정입니다. 1번 페이지의 liveness 예가 이 과정입니다.</li>
+</ul></li>
+</ul>
+
+<h2 id="loro">2-4. loro와 "JSON을 같이 고치고 버전 관리"</h2>
+<ul>
+<li><strong>JSON 데이터</strong>: 앱 데이터는 보통 글 하나가 아닙니다. 할 일 앱이라면 이런 모양입니다.
+<pre><code>{ "title": "이번 주", "todos": ["우유 사기", "논문 읽기"], "done": { "우유 사기": true } }</code></pre>
+loro는 이런 구조 전체를 CRDT로 만듭니다. 글(text), 목록(list), 이름→값 표(map), 트리(tree)마다 맞는 합치기 방법이 따로 들어 있습니다 (README의 "Supported CRDT Algorithms").</li>
+<li><strong>버전 관리</strong>: 모든 수정 이력을 갖고 있어서 예전 버전의 상태를 다시 만들 수 있습니다. 코드 주석에도 "It allows us to build a version control system"이라고 적혀 있습니다 (<code>loro-internal/src/oplog.rs</code>).</li>
+<li>셋 중 가장 최근에 나왔습니다. 역시 Rust로 짰고, JavaScript에서는 Wasm(<code>loro-wasm</code>)으로 씁니다.</li>
+</ul>
+
+<h2 id="deps">2-5. "앞선 업데이트가 있는지" 어떻게 아나</h2>
+<p>1번에서 "u2는 u1이 있어야 적용할 수 있다"고 했습니다. 라이브러리는 이것을 어떻게 알까요? 세 라이브러리 모두 세 가지를 씁니다.</p>
+<table>
+<thead><tr><th>말</th><th>뜻</th></tr></thead>
+<tbody>
+<tr><td>ID</td><td>업데이트마다 붙는 이름. "누가, 몇 번째로" 만들었는지</td></tr>
+<tr><td>앞선 것</td><td>이 업데이트를 적용하려면 먼저 있어야 하는 업데이트</td></tr>
+<tr><td>받은 것 표</td><td>복사본이 지금까지 받은 것을 적어 둔 표</td></tr>
+</tbody>
+</table>
+<p>받은 쪽은 "앞선 것"이 "받은 것 표"에 다 있는지 봅니다. 다 있으면 적용하고, 없으면 보류합니다.</p>
+
+<h3>예</h3>
+<p>A가 u1, u2를 차례로 만들었습니다. B에는 u2가 먼저 도착합니다.</p>
+<table>
+<thead><tr><th>순서</th><th>일어나는 일</th><th>B의 받은 것 표</th><th>B의 보류</th></tr></thead>
+<tbody>
+<tr><td>1</td><td>A가 u1을 만듦. ID는 (A, 0번)</td><td>없음</td><td>없음</td></tr>
+<tr><td>2</td><td>A가 u2를 만듦. ID는 (A, 1번), 앞선 것은 (A, 0번)</td><td>없음</td><td>없음</td></tr>
+<tr><td>3</td><td>B가 u2를 받음. 앞선 것 (A, 0번)이 표에 없음 → 보류</td><td>없음</td><td>u2</td></tr>
+<tr><td>4</td><td>B가 u1을 받음. 앞선 것이 없으므로 바로 적용</td><td>A: 0번까지</td><td>u2</td></tr>
+<tr><td>5</td><td>이제 (A, 0번)이 표에 있음 → 보류한 u2를 꺼내 적용</td><td>A: 1번까지</td><td>없음 ✅</td></tr>
+</tbody>
+</table>
+<p>4번에서 5번으로 넘어가는 것, 곧 <strong>보류를 다시 확인해서 꺼내는 것</strong>이 중요합니다. 이걸 빠뜨리면 다 받았는데도 보류가 남습니다.</p>
+
+<h3>세 라이브러리는 이것을 어떻게 부르나</h3>
+<p>하는 일은 같고 이름과 모양만 다릅니다.</p>
+<table>
+<thead><tr><th></th><th>yrs</th><th>automerge</th><th>loro</th></tr></thead>
+<tbody>
+<tr><td>ID</td><td>(복사본, 글자 번호). 업데이트가 아니라 넣은 글자마다 번호가 하나씩 늘어남</td><td>업데이트 내용으로 계산한 해시</td><td>(복사본, 번호)</td></tr>
+<tr><td>앞선 것</td><td>같은 복사본의 바로 앞 번호, 그리고 옆에 붙인 글자</td><td><code>deps</code>: 만들 때 갖고 있던 최근 업데이트들의 해시</td><td><code>deps</code>: 만들 때 갖고 있던 최근 ID들</td></tr>
+<tr><td>받은 것 표</td><td>state vector (복사본마다 "몇 번까지 받았나")</td><td>받은 해시 목록</td><td>version vector (복사본마다 "몇 번까지 받았나")</td></tr>
+<tr><td>보류</td><td><code>pending</code></td><td><code>queue</code></td><td><code>pending_changes</code></td></tr>
+</tbody>
+</table>
+<ul>
+<li><strong>yrs에서 "옆에 붙인 글자"란?</strong> B가 A의 글자 "X" 바로 뒤에 "Y"를 넣었다면, "Y"를 적용하려면 "X"가 먼저 있어야 합니다. 그래서 다른 복사본의 업데이트도 "앞선 것"이 될 수 있습니다.</li>
+<li><strong>해시를 쓰나, 번호를 쓰나?</strong> automerge는 해시를, yrs와 loro는 (복사본, 번호)를 씁니다. 어느 쪽이든 "이게 먼저 있어야 한다"를 가리키는 데 씁니다.</li>
+</ul>
+
+<h2 id="summary">2-6. 정리</h2>
+<table>
+<thead><tr><th></th><th>yrs</th><th>automerge</th><th>loro</th></tr></thead>
+<tbody>
+<tr><td>무엇</td><td>Yjs(공동 편집 라이브러리)의 Rust판</td><td>local-first 앱용 CRDT + 동기화</td><td>JSON 데이터 전체를 CRDT로, 이력까지</td></tr>
+<tr><td>보류</td><td><code>pending</code></td><td><code>queue</code></td><td><code>pending_changes</code></td></tr>
+</tbody>
+</table>
+<p>세 라이브러리 모두 "앞선 것이 없으면 보류하고, 앞선 것이 오면 보류를 꺼내 적용한다"는 같은 일을 합니다. 3번에서 볼 버그는 전부 이 부분에서 생깁니다.</p>
+<ul>
+<li>꺼내야 할 때 못 꺼내서 보류가 남는 경우</li>
+<li>보류를 합치다가 일부를 잃어서 내용이 달라지는 경우</li>
+</ul>
+
+</article>
+<nav class="pager" data-pager aria-label="이전 글과 다음 글"></nav>
+</main>
+<nav class="toc" aria-label="이 글의 목차"></nav>
+</div>
+</body>
+</html>
