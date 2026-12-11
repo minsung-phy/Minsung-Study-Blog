@@ -9,44 +9,44 @@
  *   status : "done"(정리 완료) | "wip"(작성 중) | 없음
  */
 const TREE = [
-  { id: "wasm", title: "Wasm 모델 체킹 벤치마크", href: "wasm-model-checking/index.html", children: [
-    { id: "sharded", title: "Sharded Blockchain", href: "wasm-model-checking/sharded-blockchain/index.html", desc: "state를 샤드로 나눠 처리하는 블록체인입니다. asynchronous 호출 때문에 생기는 reentrancy 버그와 NEAR Intents 사고를 공부했습니다.", children: [
-      { id: "sharded-basics", title: "Sharded Blockchain 기본 개념", href: "wasm-model-checking/sharded-blockchain/basics/index.html", desc: "블록체인과 sharding, 두 구조의 reentrancy 버그, 기존 검증과 한계를 다룹니다.", children: [
-        { id: "sharded-ch1", title: "CH1 블록체인과 Sharding", href: "wasm-model-checking/sharded-blockchain/basics/ch1.html", desc: "블록체인과 smart contract가 무엇인지, 이더리움과 샤드 블록체인이 어떻게 다른지 정리합니다.", status: "done" },
-        { id: "sharded-ch2", title: "CH2 Reentrancy 버그", href: "wasm-model-checking/sharded-blockchain/basics/ch2.html", desc: "이더리움의 synchronous reentrancy와 샤드 블록체인의 asynchronous reentrancy가 어떻게 다른지 살펴봅니다.", status: "done" },
-        { id: "sharded-ch3", title: "CH3 기존 검증과 한계", href: "wasm-model-checking/sharded-blockchain/basics/ch3.html", desc: "이더리움과 샤드 블록체인의 기존 검증 도구를 비교하고 한계를 정리합니다.", status: "done" },
+  { id: "wasm", title: "Distributed Systems", href: "distributed-systems/index.html", children: [
+    { id: "sharded", title: "Sharded Blockchain", href: "distributed-systems/sharded-blockchain/index.html", desc: "state를 샤드로 나눠 처리하는 블록체인입니다. asynchronous 호출 때문에 생기는 reentrancy 버그와 NEAR Intents 사고를 공부했습니다.", children: [
+      { id: "sharded-basics", title: "Sharded Blockchain 기본 개념", href: "distributed-systems/sharded-blockchain/basics/index.html", desc: "블록체인과 sharding, 두 구조의 reentrancy 버그, 기존 검증과 한계를 다룹니다.", children: [
+        { id: "sharded-ch1", title: "CH1 블록체인과 Sharding", href: "distributed-systems/sharded-blockchain/basics/ch1.html", desc: "블록체인과 smart contract가 무엇인지, 이더리움과 샤드 블록체인이 어떻게 다른지 정리합니다.", status: "done" },
+        { id: "sharded-ch2", title: "CH2 Reentrancy 버그", href: "distributed-systems/sharded-blockchain/basics/ch2.html", desc: "이더리움의 synchronous reentrancy와 샤드 블록체인의 asynchronous reentrancy가 어떻게 다른지 살펴봅니다.", status: "done" },
+        { id: "sharded-ch3", title: "CH3 기존 검증과 한계", href: "distributed-systems/sharded-blockchain/basics/ch3.html", desc: "이더리움과 샤드 블록체인의 기존 검증 도구를 비교하고 한계를 정리합니다.", status: "done" },
       ]},
-      { id: "sharded-near", title: "NEAR", href: "wasm-model-checking/sharded-blockchain/near/index.html", desc: "NEAR Intents와 asynchronous 호출, 콜백 실패로 생긴 $3.8M 사고를 다룹니다.", children: [
-        { id: "near-ch1", title: "CH1 NEAR Intents와 Asynchronous 호출", href: "wasm-model-checking/sharded-blockchain/near/ch1.html", desc: "NEAR Intents가 무엇인지, promise와 콜백, 토큰 전송 알림이 어떻게 동작하는지 정리합니다.", status: "done" },
-        { id: "near-ch2", title: "CH2 $3.8M 사고", href: "wasm-model-checking/sharded-blockchain/near/ch2.html", desc: "콜백 실패로 유령 잔고가 생긴 NEAR Intents 사고의 메커니즘과 수정을 따라갑니다.", status: "done" },
+      { id: "sharded-near", title: "NEAR", href: "distributed-systems/sharded-blockchain/near/index.html", desc: "NEAR Intents와 asynchronous 호출, 콜백 실패로 생긴 $3.8M 사고를 다룹니다.", children: [
+        { id: "near-ch1", title: "CH1 NEAR Intents와 Asynchronous 호출", href: "distributed-systems/sharded-blockchain/near/ch1.html", desc: "NEAR Intents가 무엇인지, promise와 콜백, 토큰 전송 알림이 어떻게 동작하는지 정리합니다.", status: "done" },
+        { id: "near-ch2", title: "CH2 $3.8M 사고", href: "distributed-systems/sharded-blockchain/near/ch2.html", desc: "콜백 실패로 유령 잔고가 생긴 NEAR Intents 사고의 메커니즘과 수정을 따라갑니다.", status: "done" },
       ]},
     ]},
-    { id: "raft", title: "Raft", href: "wasm-model-checking/raft/index.html", desc: "합의 알고리즘입니다. 순서에 따라 터지는 분산 버그를 찾는 첫 번째 벤치마크입니다.", children: [
-      { id: "raft-basics", title: "Raft 기본 개념", href: "wasm-model-checking/raft/basics/index.html", desc: "분산 시스템과 합의, 리더 선출, 로그 복제와 commit, Figure 2, safety와 liveness를 다룹니다.", children: [
-        { id: "raft-ch1", title: "CH1 분산 시스템과 Consensus", href: "wasm-model-checking/raft/basics/ch1.html", desc: "서버를 왜 여러 대 두는지, 무엇이 어려운지, Raft가 이를 어떻게 풀고 왜 모델 체킹 대상인지 살펴봅니다.", status: "done" },
-        { id: "raft-ch2", title: "CH2 Leader Election", href: "wasm-model-checking/raft/basics/ch2.html", desc: "세 가지 서버 상태와 heartbeat, election timeout, term을 정리하고, 표가 갈릴 때 어떻게 되는지 살펴봅니다.", status: "done" },
-        { id: "raft-ch3", title: "CH3 Log Replication & Commit", href: "wasm-model-checking/raft/basics/ch3.html", desc: "로그와 상태 머신, 과반수 복제와 commit을 정리하고, 리더가 고장 날 때 일어나는 일을 따라갑니다.", status: "done" },
-        { id: "raft-ch4", title: "CH4 Raft 상세 알고리즘", href: "wasm-model-checking/raft/basics/ch4.html", desc: "논문 Figure 2의 규칙을 한 줄씩 읽고, Figure 7·8로 꼬인 로그와 commit 규칙을 따라갑니다.", status: "done" },
-        { id: "raft-ch5", title: "CH5 Safety, Liveness & Model Checking", href: "wasm-model-checking/raft/basics/ch5.html", desc: "Raft가 지켜야 하는 성질을 정리하고, 이를 LTL 모델 체킹으로 검사하는 방법을 살펴봅니다.", status: "done" },
+    { id: "raft", title: "Raft", href: "distributed-systems/raft/index.html", desc: "합의 알고리즘입니다. 순서에 따라 터지는 분산 버그를 찾는 첫 번째 벤치마크입니다.", children: [
+      { id: "raft-basics", title: "Raft 기본 개념", href: "distributed-systems/raft/basics/index.html", desc: "분산 시스템과 합의, 리더 선출, 로그 복제와 commit, Figure 2, safety와 liveness를 다룹니다.", children: [
+        { id: "raft-ch1", title: "CH1 분산 시스템과 Consensus", href: "distributed-systems/raft/basics/ch1.html", desc: "서버를 왜 여러 대 두는지, 무엇이 어려운지, Raft가 이를 어떻게 풀고 왜 모델 체킹 대상인지 살펴봅니다.", status: "done" },
+        { id: "raft-ch2", title: "CH2 Leader Election", href: "distributed-systems/raft/basics/ch2.html", desc: "세 가지 서버 상태와 heartbeat, election timeout, term을 정리하고, 표가 갈릴 때 어떻게 되는지 살펴봅니다.", status: "done" },
+        { id: "raft-ch3", title: "CH3 Log Replication & Commit", href: "distributed-systems/raft/basics/ch3.html", desc: "로그와 상태 머신, 과반수 복제와 commit을 정리하고, 리더가 고장 날 때 일어나는 일을 따라갑니다.", status: "done" },
+        { id: "raft-ch4", title: "CH4 Raft 상세 알고리즘", href: "distributed-systems/raft/basics/ch4.html", desc: "논문 Figure 2의 규칙을 한 줄씩 읽고, Figure 7·8로 꼬인 로그와 commit 규칙을 따라갑니다.", status: "done" },
+        { id: "raft-ch5", title: "CH5 Safety, Liveness & Model Checking", href: "distributed-systems/raft/basics/ch5.html", desc: "Raft가 지켜야 하는 성질을 정리하고, 이를 LTL 모델 체킹으로 검사하는 방법을 살펴봅니다.", status: "done" },
       ]},
-      { id: "willemt", title: "willemt/raft", href: "wasm-model-checking/raft/willemt-raft/index.html", desc: "C로 구현된 Raft 라이브러리를 하네스와 함께 Wasm으로 빌드하고, Maude 네트워크 모델과 연결합니다.", status: "wip", children: [
-        { id: "net-begin-example", title: "예제 따라가기: 투표 요청 한 번 왕복", href: "wasm-model-checking/raft/willemt-raft/net-begin.html", desc: "서버 1의 투표 요청 하나가 willemt-log.c, host.maude, net.maude를 거쳐 서버 2에 도착하고, 서버 1이 리더가 될 때까지 실제 실행 값으로 따라갑니다.", status: "wip" },
-        { id: "net-rules", title: "net.maude 대표 rule 이해하기", href: "wasm-model-checking/raft/willemt-raft/net-rules.html", desc: "다음에 일어날 일을 정하는 rule 7개(tick, deliver, client, drop, dup, partition, recover)를 예제 상태로 하나씩 봅니다.", status: "wip" },
-        { id: "willemt-log", title: "willemt-log.c 읽기", href: "wasm-model-checking/raft/willemt-raft/willemt-log.html", desc: "willemt-log.c가 하는 일을 살펴보고, 받은 투표 요청이 Raft 함수에 전달되는 코드를 읽습니다.", status: "wip" },
-        { id: "driver-maude", title: "driver.maude 읽기", href: "wasm-model-checking/raft/willemt-raft/driver.html", desc: "export 호출을 Wasm 의미론으로 실행하고, import를 만나면 host.maude에 넘겨 결과를 다시 끼워 넣는 과정을 실제 실행 값으로 읽습니다.", status: "wip" },
-        { id: "host-maude", title: "host.maude 읽기", href: "wasm-model-checking/raft/willemt-raft/host.html", desc: "Raft가 바깥에 맡기는 일(import 10개)을 운영체제 대신 Maude가 처리하는 방법을 실제 프로그램과 비교하며 읽습니다.", status: "wip" },
-        { id: "net-maude", title: "net.maude 읽기", href: "wasm-model-checking/raft/willemt-raft/net.html", desc: "메시지 전송, 시간, 클라이언트 요청, 네트워크 고장을 나누는 rule을 상태 변화 예시로 읽습니다.", status: "wip" },
-        { id: "willemt-bugs", title: "willemt/raft 버그", href: "wasm-model-checking/raft/willemt-raft/bugs/index.html", desc: "willemt/raft에서 찾은 버그를 하나씩 이해하고, 모델 체킹으로 검증하는 방법을 정리합니다.", status: "wip", children: [
-          { id: "willemt-bug1", title: "버그 1: Incorrectly appending log entries", href: "wasm-model-checking/raft/willemt-raft/bugs/bug1.html", desc: "스냅샷으로 지운 로그 엔트리를 다시 붙여 팔로워 로그가 리더보다 길어지는 버그입니다.", status: "wip" },
-          { id: "willemt-bug2", title: "버그 2: Inconsistent committed log", href: "wasm-model-checking/raft/willemt-raft/bugs/bug2.html", desc: "스냅샷 대신 빈 AE를 보내, 같은 위치에 서버마다 다른 명령이 커밋되는 버그입니다.", status: "wip" },
-          { id: "willemt-bug4", title: "버그 4: Current term not monotonic", href: "wasm-model-checking/raft/willemt-raft/bugs/bug4.html", desc: "스냅샷을 받은 서버가 자기 서버 term을 마지막 엔트리 term으로 덮어써서 term이 줄어드는 버그입니다.", status: "wip" },
+      { id: "willemt", title: "willemt/raft", href: "distributed-systems/raft/willemt-raft/index.html", desc: "C로 구현된 Raft 라이브러리를 하네스와 함께 Wasm으로 빌드하고, Maude 네트워크 모델과 연결합니다.", status: "wip", children: [
+        { id: "net-begin-example", title: "예제 따라가기: 투표 요청 한 번 왕복", href: "distributed-systems/raft/willemt-raft/net-begin.html", desc: "서버 1의 투표 요청 하나가 willemt-log.c, host.maude, net.maude를 거쳐 서버 2에 도착하고, 서버 1이 리더가 될 때까지 실제 실행 값으로 따라갑니다.", status: "wip" },
+        { id: "net-rules", title: "net.maude 대표 rule 이해하기", href: "distributed-systems/raft/willemt-raft/net-rules.html", desc: "다음에 일어날 일을 정하는 rule 7개(tick, deliver, client, drop, dup, partition, recover)를 예제 상태로 하나씩 봅니다.", status: "wip" },
+        { id: "willemt-log", title: "willemt-log.c 읽기", href: "distributed-systems/raft/willemt-raft/willemt-log.html", desc: "willemt-log.c가 하는 일을 살펴보고, 받은 투표 요청이 Raft 함수에 전달되는 코드를 읽습니다.", status: "wip" },
+        { id: "driver-maude", title: "driver.maude 읽기", href: "distributed-systems/raft/willemt-raft/driver.html", desc: "export 호출을 Wasm 의미론으로 실행하고, import를 만나면 host.maude에 넘겨 결과를 다시 끼워 넣는 과정을 실제 실행 값으로 읽습니다.", status: "wip" },
+        { id: "host-maude", title: "host.maude 읽기", href: "distributed-systems/raft/willemt-raft/host.html", desc: "Raft가 바깥에 맡기는 일(import 10개)을 운영체제 대신 Maude가 처리하는 방법을 실제 프로그램과 비교하며 읽습니다.", status: "wip" },
+        { id: "net-maude", title: "net.maude 읽기", href: "distributed-systems/raft/willemt-raft/net.html", desc: "메시지 전송, 시간, 클라이언트 요청, 네트워크 고장을 나누는 rule을 상태 변화 예시로 읽습니다.", status: "wip" },
+        { id: "willemt-bugs", title: "willemt/raft 버그", href: "distributed-systems/raft/willemt-raft/bugs/index.html", desc: "willemt/raft에서 찾은 버그를 하나씩 이해하고, 모델 체킹으로 검증하는 방법을 정리합니다.", status: "wip", children: [
+          { id: "willemt-bug1", title: "버그 1: Incorrectly appending log entries", href: "distributed-systems/raft/willemt-raft/bugs/bug1.html", desc: "스냅샷으로 지운 로그 엔트리를 다시 붙여 팔로워 로그가 리더보다 길어지는 버그입니다.", status: "wip" },
+          { id: "willemt-bug2", title: "버그 2: Inconsistent committed log", href: "distributed-systems/raft/willemt-raft/bugs/bug2.html", desc: "스냅샷 대신 빈 AE를 보내, 같은 위치에 서버마다 다른 명령이 커밋되는 버그입니다.", status: "wip" },
+          { id: "willemt-bug4", title: "버그 4: Current term not monotonic", href: "distributed-systems/raft/willemt-raft/bugs/bug4.html", desc: "스냅샷을 받은 서버가 자기 서버 term을 마지막 엔트리 term으로 덮어써서 term이 줄어드는 버그입니다.", status: "wip" },
         ]},
       ]},
     ]},
-    { id: "crdt", title: "CRDT", href: "wasm-model-checking/crdt/index.html", desc: "여러 곳에서 각자 고쳐도 결국 같은 내용이 되는 자료구조입니다. 업데이트 도착 순서에 따라 터지는 버그를 찾는 벤치마크입니다.", children: [
-      { id: "crdt-basics", title: "1. CRDT 기본 개념", href: "wasm-model-checking/crdt/basics.html", desc: "CRDT가 무엇인지, Raft와 무엇이 다른지, 업데이트가 순서를 건너뛰어 올 때 어떻게 되는지, 어떤 버그가 생기는지 살펴봅니다.", status: "wip" },
-      { id: "crdt-libraries", title: "2. yrs, automerge, loro", href: "wasm-model-checking/crdt/libraries.html", desc: "CRDT 라이브러리가 하는 일, yrs·automerge·loro가 무엇인지, 앞선 업데이트가 있는지 어떻게 아는지 살펴봅니다.", status: "wip" },
-      { id: "crdt-yrs", title: "3. yrs: Wasm으로 만들기부터 모델 체킹까지", href: "wasm-model-checking/crdt/yrs.html", desc: "yrs를 Wasm으로 빌드해 Maude로 옮기는 과정, 하네스, 손으로 모델링한 환경, 기존 버그 세 개의 search, liveness 계획을 살펴봅니다.", status: "wip" },
+    { id: "crdt", title: "CRDT", href: "distributed-systems/crdt/index.html", desc: "여러 곳에서 각자 고쳐도 결국 같은 내용이 되는 자료구조입니다. 업데이트 도착 순서에 따라 터지는 버그를 찾는 벤치마크입니다.", children: [
+      { id: "crdt-basics", title: "1. CRDT 기본 개념", href: "distributed-systems/crdt/basics.html", desc: "CRDT가 무엇인지, Raft와 무엇이 다른지, 업데이트가 순서를 건너뛰어 올 때 어떻게 되는지, 어떤 버그가 생기는지 살펴봅니다.", status: "wip" },
+      { id: "crdt-libraries", title: "2. yrs, automerge, loro", href: "distributed-systems/crdt/libraries.html", desc: "CRDT 라이브러리가 하는 일, yrs·automerge·loro가 무엇인지, 앞선 업데이트가 있는지 어떻게 아는지 살펴봅니다.", status: "wip" },
+      { id: "crdt-yrs", title: "3. yrs: Wasm으로 만들기부터 모델 체킹까지", href: "distributed-systems/crdt/yrs.html", desc: "yrs를 Wasm으로 빌드해 Maude로 옮기는 과정, 하네스, 손으로 모델링한 환경, 기존 버그 세 개의 search, liveness 계획을 살펴봅니다.", status: "wip" },
     ]},
   ]},
 ];
