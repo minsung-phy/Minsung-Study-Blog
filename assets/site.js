@@ -46,6 +46,7 @@ const TREE = [
     { id: "crdt", title: "CRDT", href: "wasm-model-checking/crdt/index.html", desc: "여러 곳에서 각자 고쳐도 결국 같은 내용이 되는 자료구조입니다. 업데이트 도착 순서에 따라 터지는 버그를 찾는 벤치마크입니다.", children: [
       { id: "crdt-basics", title: "1. CRDT 기본 개념", href: "wasm-model-checking/crdt/basics.html", desc: "CRDT가 무엇인지, Raft와 무엇이 다른지, 업데이트가 순서를 건너뛰어 올 때 어떻게 되는지, 어떤 버그가 생기는지 살펴봅니다.", status: "wip" },
       { id: "crdt-libraries", title: "2. yrs, automerge, loro", href: "wasm-model-checking/crdt/libraries.html", desc: "CRDT 라이브러리가 하는 일, yrs·automerge·loro가 무엇인지, 앞선 업데이트가 있는지 어떻게 아는지 살펴봅니다.", status: "wip" },
+      { id: "crdt-yrs", title: "3. yrs: Wasm으로 만들기부터 모델 체킹까지", href: "wasm-model-checking/crdt/yrs.html", desc: "yrs를 Wasm으로 빌드해 Maude로 옮기는 과정, 하네스, 손으로 모델링한 환경, 기존 버그 세 개의 search, liveness 계획을 살펴봅니다.", status: "wip" },
     ]},
   ]},
 ];
