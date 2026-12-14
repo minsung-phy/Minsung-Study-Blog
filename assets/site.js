@@ -9,6 +9,9 @@
  *   status : "done"(정리 완료) | "wip"(작성 중) | 없음
  */
 const TREE = [
+  { id: "rewriting-logic", title: "Rewriting Logic", href: "rewriting-logic/index.html", children: [
+    { id: "partial-evaluation", title: "Partial Evaluation", href: "rewriting-logic/partial-evaluation.html", desc: "Substitution, Matching & Unification, Rewriting & Narrowing, Variant와 FVP를 거쳐 Partial Evaluation과 Rule Unfolding까지 정리합니다." },
+  ]},
   { id: "wasm", title: "Distributed Systems", href: "distributed-systems/index.html", children: [
     { id: "sharded", title: "Sharded Blockchain", href: "distributed-systems/sharded-blockchain/index.html", desc: "state를 샤드로 나눠 처리하는 블록체인입니다. asynchronous 호출 때문에 생기는 reentrancy 버그와 NEAR Intents 사고를 공부했습니다.", children: [
       { id: "sharded-basics", title: "Sharded Blockchain 기본 개념", href: "distributed-systems/sharded-blockchain/basics/index.html", desc: "블록체인과 sharding, 두 구조의 reentrancy 버그, 기존 검증과 한계를 다룹니다.", children: [
@@ -95,7 +98,7 @@ const STATUS_LABEL = { done: "정리 완료", wip: "작성 중", planned: "작�
         ? `<a href="${url(n)}"${current ? ' aria-current="page"' : ""}>${esc(n.title)}</a>`
         : `<span class="planned">${esc(n.title)}</span>`;
       if (!n.children) return `<li>${label}</li>`;
-      const open = openIds.has(n.id) || depth === 0 && n.id === "wasm";
+      const open = openIds.has(n.id) || depth === 0;
       return `<li><details${open ? " open" : ""}><summary>${label}</summary>${navList(n.children, depth + 1)}</details></li>`;
     }).join("") + "</ul>";
   }

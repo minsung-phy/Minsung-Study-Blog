@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="ko" data-root="../" data-page="partial-evaluation">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Partial Evaluation · Minsung’s Study Blog</title>
+<meta name="description" content="Substitution, Matching &amp; Unification, Rewriting &amp; Narrowing, Variant와 FVP를 거쳐 Partial Evaluation과 Rule Unfolding까지 정리합니다.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<link rel="stylesheet" href="../assets/site.css">
+<script src="../assets/site.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js" defer></script>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  if (typeof renderMathInElement === "function") {
+    renderMathInElement(document.body, {
+      delimiters: [
+        { left: "$$", right: "$$", display: true },
+        { left: "\\[", right: "\\]", display: true },
+        { left: "\\(", right: "\\)", display: false }
+      ],
+      throwOnError: false
+    });
+  }
+});
+</script>
+<style>
+.prose pre.diagram { white-space: pre; overflow-x: auto; }
+.prose pre.diagram code { white-space: pre; word-break: normal; overflow-wrap: normal; }
+.katex-display { overflow-x: auto; overflow-y: hidden; padding: .2rem 0; }
+.ba { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: .8rem; margin: 1.2rem 0; }
+.ba > div { min-width: 0; padding: .85rem 1rem; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.ba > div.after { border-color: var(--accent); }
+.ba h4 { margin: 0 0 .6rem; font-size: .95rem; }
+.ba pre { margin: 0; }
+@media (max-width: 36rem) { .ba { grid-template-columns: minmax(0, 1fr); } }
+</style>
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<div class="layout">
+<main class="main" id="main">
+<nav class="crumbs" data-crumbs aria-label="현재 위치"></nav>
+<header class="page-head">
+<span class="eyebrow">Rewriting Logic</span>
+<h1>Partial Evaluation</h1>
+<p class="lead">Substitution, Matching &amp; Unification, Rewriting &amp; Narrowing, Variant와 Finite Variant Property(FVP)를 거쳐 Partial Evaluation과 Rule Unfolding까지 정리합니다.</p>
+</header>
+<article class="prose">
+
+<div class="callout note"><span class="callout-title">참고 논문</span>
+<p>Francisco Durán, Steven Eker, Santiago Escobar, Narciso Martí-Oliet, José Meseguer, Rubén Rubio, Carolyn Talcott, <em>Programming and symbolic computation in Maude</em>, Journal of Logical and Algebraic Methods in Programming.</p>
+</div>
+
+<h2 id="substitution">1. Substitution</h2>
+<p>Substitution은 각 변수를 특정 표현식(term)에 대응시키는 매핑입니다.</p>
+<p>예를 들어,</p>
+$$t = f(X, X, Y)$$
+$$\theta = \{X \mapsto 3,\ Y \mapsto 5\}$$
+<p>이면,</p>
+$$t\theta = f(3, 3, 5)$$
+<p>가 됩니다.</p>
+<p>여기서 중요한 것은 <strong>동일한 변수의 모든 occurrence에 동일한 substitution을 적용해야 한다는 것</strong>입니다.</p>
+<p>Conditional rewrite rule의 경우에도 마찬가지입니다.</p>
+$$l \rightarrow r \quad \text{if } \phi$$
+<p>에 substitution을 적용하면,</p>
+$$l\theta \rightarrow r\theta \quad \text{if } \phi\theta$$
+<p>가 됩니다.</p>
+
+<h2 id="matching-unification">2. Matching &amp; Unification</h2>
+<p>Matching과 Unification은 모두 두 term이 같아지도록 substitution을 구하는 기법입니다. 차이는 어느 쪽의 변수를 치환할 수 있는지에 있습니다.</p>
+
+<h3>1. Matching</h3>
+<p>두 term이 주어졌을 때, 첫 번째 term의 변수만 치환하여 두 번째 term과 같게 만드는 것입니다.</p>
+<p>예를 들어,</p>
+\[t_1 = f(X, 2), \quad t_2 = f(1, 2)\]
+<p>이면,</p>
+\[\theta = \{X \mapsto 1\}\]
+<p>을 적용하여 다음을 만족할 수 있습니다.</p>
+\[t_1\theta = t_2\]
+<p>즉, 주어진 입력에 pattern을 맞추는 것입니다.</p>
+
+<h3>2. Unification</h3>
+<p>두 term이 주어졌을 때, 양쪽 term의 변수 모두를 치환할 수 있으며, 두 term이 같아지는 substitution을 구하는 것입니다.</p>
+<p>예를 들어,</p>
+\[t_1 = f(X, 2), \quad t_2 = f(1, Y)\]
+<p>이면,</p>
+\[\theta = \{X \mapsto 1,\ Y \mapsto 2\}\]
+<p>을 적용하여 다음을 만족할 수 있습니다.</p>
+\[t_1\theta = t_2\theta = f(1, 2)\]
+<p>이 예시에서는 Matching은 실패하지만 Unification은 성공합니다.</p>
+
+<h2 id="rewriting-narrowing">3. Rewriting &amp; Narrowing</h2>
+<p><strong>이번 공부에서 가장 중요한 개념입니다.</strong></p>
+<p>다음 두 equation이 있다고 합시다.</p>
+<pre><code class="language-maude">eq f(0) = 10 .
+eq f(1) = 20 .</code></pre>
+
+<h3>Rewriting</h3>
+<p>입력이 <code>f(0)</code>이면 어떨까요?</p>
+\[f(0) \rightarrow 10\]
+<p>그냥 equation을 적용하면 됩니다.</p>
+<p>그런데 입력이 <code>f(X)</code>이면 어떻게 될까요?</p>
+<p><code>X</code>가 <code>0</code>인지 <code>1</code>인지 모르기 때문에 어떤 equation도 적용할 수 없습니다.</p>
+
+<h3>Narrowing</h3>
+<p>Narrowing은 <code>f(X)</code>에 대해서도 계산을 진행합니다.</p>
+<pre class="diagram"><code class="language-text">               f(X)
+              /    \
+      X ↦ 0  /      \  X ↦ 1
+            /        \
+          f(0)       f(1)
+            |          |
+        Rewriting  Rewriting
+            |          |
+            v          v
+           10         20</code></pre>
+<p>즉, <code>X</code>에 무엇을 대입해야 equation을 적용할 수 있는지 역으로 구한 다음 계산합니다.</p>
+<div class="callout key"><span class="callout-title">핵심 차이</span>
+<ul>
+<li><strong>Rewriting</strong>: 입력이 주어졌을 때 결과를 계산합니다.</li>
+<li><strong>Narrowing</strong>: equation을 적용할 수 있는 입력의 형태와 그 결과를 함께 구합니다.</li>
+</ul>
+</div>
+
+<h2 id="variant">4. Variant</h2>
+<p>Variant는 어떤 substitution을 적용했을 때 어떤 normal form이 나오는지를 나타내는 쌍입니다.</p>
+<p>앞서 Narrowing에서 사용한 예제를 그대로 봅시다.</p>
+<pre><code class="language-maude">eq f(0) = 10 .
+eq f(1) = 20 .</code></pre>
+<p>입력이 <code>f(X)</code>라면 Narrowing을 통해 다음과 같이 계산할 수 있었습니다.</p>
+<pre class="diagram"><code class="language-text">              f(X)
+             /    \
+     X ↦ 0  /      \  X ↦ 1
+           /        \
+         f(0)       f(1)
+           |          |
+           v          v
+          10         20</code></pre>
+<p>여기서 얻은 결과를 Variant로 표현하면 다음과 같습니다.</p>
+<ul>
+<li>Variant 1: \((10, \{X \mapsto 0\})\)</li>
+<li>Variant 2: \((20, \{X \mapsto 1\})\)</li>
+</ul>
+<p>즉, 계산 결과와 그 결과를 얻기 위해 적용한 substitution을 함께 저장하는 것입니다.</p>
+
+<h3>수학적 정의</h3>
+<p>Term \(t\)의 Variant는 다음과 같은 쌍입니다.</p>
+\[(u, \theta)\]
+\[u = (t\theta)\downarrow_{E,B}\]
+<ul>
+<li>\(t\): 원래 term</li>
+<li>\(\theta\): 적용한 substitution</li>
+<li>\(u\): substitution 적용 후 더 이상 equation으로 계산할 수 없는 term (normal form)</li>
+</ul>
+<p>Substitution을 통해 각 변수에 대입되는 term도 normal form이어야 합니다.</p>
+
+<h3>Narrowing과 Variant의 차이</h3>
+<div class="table-wrap"><table>
+<thead><tr><th></th><th>Narrowing</th><th>Variant</th></tr></thead>
+<tbody>
+<tr><td>무엇인가?</td><td>계산 기법</td><td>계산 결과를 표현하는 쌍</td></tr>
+<tr><td>예시</td><td>\(f(X) \rightarrow_{\{X \mapsto 0\}} 10\)</td><td>\((10, \{X \mapsto 0\})\)</td></tr>
+</tbody>
+</table></div>
+
+<h2 id="fvp">5. Finite Variant Property (FVP)</h2>
+<p>FVP를 이해하기 위해서는 먼저 하나의 Variant가 여러 경우를 대표할 수 있다는 것을 알아야 합니다.</p>
+
+<h3>5.1. 유한한 Variant로 표현할 수 있는 경우</h3>
+<p>다음 두 equation이 있다고 합시다.</p>
+<pre><code class="language-maude">eq f(0) = a .
+eq f(s(X)) = b(X) .</code></pre>
+<p>입력 <code>f(Y)</code>에 대해 Narrowing을 수행하면 다음과 같습니다.</p>
+<pre class="diagram"><code class="language-text">               f(Y)
+              /    \
+       Y ↦ 0 /      \ Y ↦ s(X)
+            /        \
+           a         b(X)</code></pre>
+<p>두 번째 Variant는 다음과 같습니다.</p>
+\[(b(X), \{Y \mapsto s(X)\})\]
+<p>여기서 \(X\)는 아직 값이 정해지지 않은 변수이므로 여러 자연수를 대입할 수 있습니다.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>\(X\)</th><th>\(Y\)</th><th>계산 결과</th></tr></thead>
+<tbody>
+<tr><td>\(0\)</td><td>\(1\)</td><td>\(b(0)\)</td></tr>
+<tr><td>\(1\)</td><td>\(2\)</td><td>\(b(1)\)</td></tr>
+<tr><td>\(2\)</td><td>\(3\)</td><td>\(b(2)\)</td></tr>
+<tr><td>\(\dots\)</td><td>\(\dots\)</td><td>\(\dots\)</td></tr>
+</tbody>
+</table></div>
+<p>따라서 \(Y\)가 양의 자연수인 모든 경우를 하나의 Variant로 표현할 수 있습니다.</p>
+<p>이처럼 가능한 입력이 무한히 많더라도, <strong>변수를 포함하는 일반적인 Variant를 이용하면 유한한 개수의 Variant로 표현할 수 있습니다.</strong></p>
+
+<h3>5.2. 유한한 Variant로 표현할 수 없는 경우</h3>
+<p>반면 다음 덧셈 equation을 봅시다.</p>
+<pre><code class="language-maude">eq A + 0 = A .
+eq A + s(B) = s(A + B) .</code></pre>
+<p>입력 <code>s(0) + X</code>에 대해 Narrowing을 수행하면 다음과 같습니다.</p>
+<pre class="diagram"><code class="language-text">s(0) + X
+├── X ↦ 0    → s(0)
+└── X ↦ s(Y) → s(s(0) + Y)
+    ├── Y ↦ 0    → s(s(0))
+    └── Y ↦ s(Z) → s(s(s(0) + Z))
+        ├── Z ↦ 0 → s(s(s(0)))
+        └── ...</code></pre>
+<div class="table-wrap"><table>
+<thead><tr><th>Substitution</th><th>Normal form</th></tr></thead>
+<tbody>
+<tr><td>\(X \mapsto 0\)</td><td>\(s(0)\)</td></tr>
+<tr><td>\(X \mapsto s(0)\)</td><td>\(s(s(0))\)</td></tr>
+<tr><td>\(X \mapsto s(s(0))\)</td><td>\(s(s(s(0)))\)</td></tr>
+<tr><td>\(\dots\)</td><td>\(\dots\)</td></tr>
+</tbody>
+</table></div>
+<p>앞선 예제의 <code>b(X)</code>는 <code>X</code>에 값을 대입하더라도 추가적인 계산이 필요하지 않았습니다.</p>
+<p>그러나 이번 예제의 <code>s(s(0) + Y)</code>는 <code>Y</code>에 값을 대입하면 덧셈을 추가로 계산해야 합니다.</p>
+<p>따라서 단순히 변수를 치환하는 것만으로 모든 normal form을 대표할 수 없으며, 무한히 많은 most general variants가 필요합니다.</p>
+
+<h3>5.3. FVP의 정의</h3>
+<p>어떤 equational theory에서 <strong>모든 term의 Variant를 유한한 개수의 most general variants로 대표할 수 있다면</strong>, 해당 theory는 Finite Variant Property(FVP)를 만족한다고 합니다.</p>
+<p>참고로 Partial Evaluation을 수행하기 위해 equational theory 전체가 반드시 FVP를 만족해야 하는 것은 아닙니다.</p>
+
+<h2 id="partial-evaluation">6. Partial Evaluation</h2>
+<p><strong>앞의 개념들을 연구에 적용하는 단계입니다.</strong> Partial Evaluation은 미리 계산할 수 있는 computation을 수행하여 의미가 동일한 specialized program을 생성하는 기법입니다.</p>
+
+<h3>예시 A. Condition simplification</h3>
+<p>다음 conditional rewrite rule이 있다고 합시다.</p>
+<pre><code class="language-maude">crl f(X) =&gt; g(X)
+  if X =/= 0 .</code></pre>
+<p>변수 \(X\)를 자연수로 가정하고, 가능한 입력을 두 가지로 분할합니다.</p>
+$$\theta_1 = \{X \mapsto 0\}$$
+$$\theta_2 = \{X \mapsto s(Y)\}$$
+
+<h4>Step 1. Rule instantiation</h4>
+<pre><code class="language-maude">crl f(0) =&gt; g(0)
+  if 0 =/= 0 .
+
+crl f(s(Y)) =&gt; g(s(Y))
+  if s(Y) =/= 0 .</code></pre>
+
+<h4>Step 2. Partial Evaluation</h4>
+<pre><code class="language-maude">--- 첫 번째 rule: condition이 false이므로 제거
+
+rl f(s(Y)) =&gt; g(s(Y)) .
+--- 두 번째 rule: condition이 true이므로 제거</code></pre>
+<p>자연수의 constructor 의미론에서 <code>s(Y)</code>는 항상 <code>0</code>과 다르므로 condition을 제거할 수 있습니다.</p>
+
+<h3>예시 B. Rule Unfolding</h3>
+<p>이 부분이 진행하려는 Technique B와 직접적으로 관련 있는 내용입니다. 실제 Wasm SpecTec의 <code>Step/pure</code>와 <code>Step_pure/drop</code>을 예로 들어봅시다.</p>
+
+<h4>Before: 기존 SpecTec rule</h4>
+<pre><code class="language-text">rule Step/pure:
+  z; instr* ~&gt; z; instr'*
+  -- Step_pure: instr* ~&gt; instr'*
+
+rule Step_pure/drop:
+  val DROP ~&gt; eps</code></pre>
+<p><code>Step/pure</code>를 적용하려면 premise인 <code>Step_pure</code>를 실행하여 결과를 구해야 합니다.</p>
+
+<h4>Step 1. Rule Instantiation</h4>
+<p><code>Step_pure/drop</code>을 이용하여 다음 substitution을 구합니다.</p>
+\[\theta = \{\text{instr}^* \mapsto \text{val DROP},\ \text{instr}'^* \mapsto \text{eps}\}\]
+<p>이를 <code>Step/pure</code> 전체에 적용합니다.</p>
+<pre><code class="language-text">rule Step/pure-drop:
+  z; val DROP ~&gt; z; eps
+  -- Step_pure: val DROP ~&gt; eps</code></pre>
+
+<h4>Step 2. Partial Evaluation</h4>
+<p>Premise인 <code>Step_pure: val DROP ~&gt; eps</code>는 <code>Step_pure/drop</code>에 의해 성립한다는 것을 변환 시점에 알 수 있습니다. 따라서 해당 premise를 제거합니다.</p>
+
+<h4>After: Specialized rule</h4>
+<pre><code class="language-text">rule Step/pure-drop:
+  z; val DROP ~&gt; z; eps</code></pre>
+<div class="ba">
+<div>
+<h4>Before</h4>
+<pre class="diagram"><code class="language-text">  z; val DROP
+       │
+       ▼
+  Step_pure 호출
+       │
+       ▼
+  val DROP → eps
+       │
+       ▼
+     z; eps</code></pre>
+</div>
+<div class="after">
+<h4>After</h4>
+<pre class="diagram"><code class="language-text">  z; val DROP
+       │
+       │
+       │
+       │  Direct step
+       │
+       │
+       ▼
+     z; eps</code></pre>
+</div>
+</div>
+<p><strong>이처럼 다른 rule을 이용하여 premise를 미리 처리하고 직접 실행 가능한 rule을 생성하는 것이 Rule Unfolding입니다.</strong></p>
+<p>연구에서는 이러한 변환을 Maude rule 수준에서 수행하여 <code>Step/pure</code> 실행에 수반되는 불필요한 heating/cooling을 제거하려 합니다. 단, 실제 구현에서는 instruction context도 올바르게 처리해야 합니다.</p>
+
+<h3>그러면 Narrowing이 반드시 필요한가?</h3>
+<p><strong>아닙니다.</strong> 여기서 개념을 명확하게 구분해야 합니다.</p>
+<div class="table-wrap"><table>
+<thead><tr><th>개념</th><th>역할</th></tr></thead>
+<tbody>
+<tr><td>Substitution</td><td>변수를 term으로 치환</td></tr>
+<tr><td>Unification</td><td>일치하는 substitution을 발견</td></tr>
+<tr><td>Narrowing</td><td>Symbolic하게 계산을 진행</td></tr>
+<tr><td>Variant</td><td>Symbolic computation의 결과 표현</td></tr>
+<tr><td>Partial Evaluation</td><td>미리 계산하여 프로그램을 최적화</td></tr>
+</tbody>
+</table></div>
+<p>Narrowing은 Partial Evaluation을 구현할 때 사용할 수 있는 기법이지, Partial Evaluation 자체는 아닙니다.</p>
+
+</article>
+<nav class="pager" data-pager aria-label="이전 글과 다음 글"></nav>
+</main>
+<nav class="toc" aria-label="이 글의 목차"></nav>
+</div>
+</body>
+</html>
