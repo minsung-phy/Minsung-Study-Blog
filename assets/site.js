@@ -10,6 +10,12 @@
  */
 const TREE = [
   { id: "rewriting-logic", title: "Rewriting Logic", href: "rewriting-logic/index.html", children: [
+    { id: "maude", title: "Maude", href: "rewriting-logic/maude/index.html", desc: "Unification, Variant, Narrowing을 중심으로 Maude의 기호 계산을 살펴봅니다.", children: [
+      { id: "maude-ch13", title: "Chapter 13 · Unification", href: "rewriting-logic/maude/ch13.html", desc: "Maude의 unification을 절별로 정리합니다.", children: [
+        { id: "maude-ch13-1", title: "13.1 Introduction", href: "rewriting-logic/maude/ch13-1.html", desc: "Unification, substitution, MGU를 예제로 정리합니다." },
+        { id: "maude-ch13-4-7", title: "13.4.7 Associative with identity (AU) unification examples", href: "rewriting-logic/maude/ch13-4-7.html", desc: "빈 리스트를 항등원으로 두고, 리스트를 맞추는 방법과 중복 답을 제거하는 과정을 살펴봅니다." },
+      ]},
+    ]},
     { id: "partial-evaluation", title: "Partial Evaluation", href: "rewriting-logic/partial-evaluation.html", desc: "Substitution, Matching & Unification, Rewriting & Narrowing, Variant와 FVP를 거쳐 Partial Evaluation과 Rule Unfolding까지 정리합니다." },
   ]},
   { id: "wasm", title: "Distributed Systems", href: "distributed-systems/index.html", children: [
