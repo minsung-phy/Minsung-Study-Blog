@@ -22,6 +22,7 @@ const TREE = [
       ]},
       { id: "maude-ch15", title: "Chapter 15 · Narrowing", href: "rewriting-logic/maude/ch15.html", desc: "Maude의 narrowing을 절별로 정리합니다.", children: [
         { id: "maude-ch15-1", title: "15.1 Introduction", href: "rewriting-logic/maude/ch15-1.html", desc: "모르는 변수가 있는 term에 rule을 쓰는 narrowing을 덧셈 예제로 정리합니다." },
+        { id: "maude-ch15-5", title: "15.5 Theories supported for narrowing reachability", href: "rewriting-logic/maude/ch15-5.html", desc: "어떤 rule에 [narrowing]을 붙일 수 있는지 정리합니다." },
       ]},
     ]},
     { id: "partial-evaluation", title: "Partial Evaluation", href: "rewriting-logic/partial-evaluation.html", desc: "Substitution, Matching & Unification, Rewriting & Narrowing, Variant와 FVP를 거쳐 Partial Evaluation과 Rule Unfolding까지 정리합니다." },

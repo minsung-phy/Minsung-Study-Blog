@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ko" data-root="../../" data-page="maude-ch15-5">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>15.5 Theories supported for narrowing reachability · Minsung’s Study Blog</title>
+<meta name="description" content="어떤 rule에 [narrowing]을 붙일 수 있는지 정리합니다.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="../../assets/site.css">
+<script src="../../assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<div class="layout">
+<main class="main" id="main">
+<nav class="crumbs" data-crumbs aria-label="현재 위치"></nav>
+<header class="page-head">
+<span class="eyebrow">Chapter 15 · Narrowing</span>
+<h1>15.5 Theories supported for narrowing reachability</h1>
+<p class="lead">어떤 rule에 [narrowing]을 붙일 수 있는지 정리합니다.</p>
+</header>
+<article class="prose">
+<p>narrowing에 쓸 rule에는 <code>[narrowing]</code>을 붙입니다. <code>[narrowing]</code>이 없는 rule은 narrowing에서 쓰이지 않습니다.</p>
+<pre><code class="language-maude">rl [base] : 0 + Y =&gt; Y [narrowing] .</code></pre>
+
+<h2 id="conditions">1. [narrowing] rule의 조건</h2>
+<div class="table-wrap">
+<table>
+<thead><tr><th>조건</th><th>안 되는 예</th></tr></thead>
+<tbody>
+<tr><td><code>crl</code>에는 붙일 수 없습니다.</td><td><code>crl f(X) =&gt; 0 if X = 0 [narrowing] .</code></td></tr>
+<tr><td>왼쪽이 변수 하나뿐이면 안 됩니다.</td><td><code>rl X =&gt; 0 [narrowing] .</code></td></tr>
+<tr><td>Ax-coherent해야 합니다.</td><td>2절의 첫째 rule</td></tr>
+</tbody>
+</table>
+</div>
+<p><code>crl</code>에 붙이면 Maude가 경고하고, 그 rule은 narrowing에 쓰이지 않습니다.</p>
+
+<h2 id="coherent">2. Ax-coherent</h2>
+<p>25센트(<code>q</code>) 4개를 1달러(<code>$</code>)로 바꾸는 rule이 있습니다. 동전을 나란히 적는 연산자 <code>__</code>는 <code>assoc comm id: empty</code>입니다.</p>
+<pre><code class="language-maude">rl q q q q =&gt; $ [narrowing] .</code></pre>
+<p>이 rule을 두 term에 써 보면 결과는 이렇습니다. <code>a</code>는 사과입니다.</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th>term</th><th><code>rew</code></th><th>narrowing</th></tr></thead>
+<tbody>
+<tr><td><code>q q q q</code></td><td><code>$</code></td><td><code>$</code></td></tr>
+<tr><td><code>q q q q a</code></td><td><code>$ a</code></td><td>결과 없음</td></tr>
+</tbody>
+</table>
+</div>
+<p>옆에 사과가 하나 있으면 narrowing은 동전을 바꾸지 못합니다. rule에는 <code>q</code> 4개만 적혀 있고, 사과가 들어갈 자리가 없기 때문입니다. <code>rew</code>는 남는 사과를 알아서 옆에 두지만, narrowing은 그렇게 하지 않습니다.</p>
+<p>그래서 다른 것이 더 있어도 된다는 뜻으로 <code>M</code>을 적습니다.</p>
+<pre><code class="language-maude">rl q q q q M =&gt; $ M [narrowing] .</code></pre>
+<p><code>M</code>에 <code>a</code>를 넣으면 <code>q q q q a</code>와 같아지므로, narrowing도 <code>$ a</code>를 냅니다. 이렇게 옆에 다른 것이 있어도 쓸 수 있게 rule을 적으면 Ax-coherent합니다. 14.4의 <code>change</code>에 <code>M</code>이 있던 것도 같은 이유입니다.</p>
+
+<h2 id="others">3. 모듈 안의 다른 rule과 equation</h2>
+<div class="table-wrap">
+<table>
+<thead><tr><th>종류</th><th>narrowing에서 하는 일</th></tr></thead>
+<tbody>
+<tr><td><code>[narrowing]</code>이 있는 rule</td><td>변수에 값을 넣고 rule을 씁니다.</td></tr>
+<tr><td><code>[narrowing]</code>이 없는 rule</td><td>쓰이지 않습니다. <code>crl</code>이어도 됩니다.</td></tr>
+<tr><td><code>[variant]</code>가 있는 equation</td><td>변수에 넣을 값을 찾을 때 함께 씁니다.</td></tr>
+<tr><td><code>[variant]</code>가 없는 equation</td><td>narrowing을 한 번 한 뒤, 결과를 계산할 때만 씁니다.</td></tr>
+</tbody>
+</table>
+</div>
+<p>마지막 줄의 equation은 변수에 넣을 값을 찾을 때 쓰지 않습니다. 그래서 이런 equation이 있으면 narrowing이 일부 결과를 찾지 못할 수 있습니다.</p>
+</article>
+</main>
+</div>
+</body>
+</html>
