@@ -15,6 +15,9 @@ const TREE = [
         { id: "maude-ch13-1", title: "13.1 Introduction", href: "rewriting-logic/maude/ch13-1.html", desc: "Unification, substitution, MGU를 예제로 정리합니다." },
         { id: "maude-ch13-4-7", title: "13.4.7 Associative with identity (AU) unification examples", href: "rewriting-logic/maude/ch13-4-7.html", desc: "빈 리스트를 항등원으로 두고, 리스트를 맞추는 방법과 중복 답을 제거하는 과정을 살펴봅니다." },
       ]},
+      { id: "maude-ch14", title: "Chapter 14 · Variants and Variant Unification", href: "rewriting-logic/maude/ch14.html", desc: "Maude의 variant와 variant unification을 절별로 정리합니다.", children: [
+        { id: "maude-ch14-2", title: "14.2 Term variants", href: "rewriting-logic/maude/ch14-2.html", desc: "덧셈과 exclusive-or 예제로 variant가 무엇인지, 그리고 variant가 유한한 이론(FVP)과 무한한 이론이 어떻게 다른지 살펴봅니다." },
+      ]},
     ]},
     { id: "partial-evaluation", title: "Partial Evaluation", href: "rewriting-logic/partial-evaluation.html", desc: "Substitution, Matching & Unification, Rewriting & Narrowing, Variant와 FVP를 거쳐 Partial Evaluation과 Rule Unfolding까지 정리합니다." },
   ]},

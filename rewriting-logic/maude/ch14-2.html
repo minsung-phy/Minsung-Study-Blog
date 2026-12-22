@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="ko" data-root="../../" data-page="maude-ch14-2">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>14.2 Term variants · Minsung’s Study Blog</title>
+<meta name="description" content="덧셈과 exclusive-or 예제로 variant가 무엇인지, 그리고 variant가 유한한 이론(FVP)과 무한한 이론이 어떻게 다른지 살펴봅니다.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="../../assets/site.css">
+<script src="../../assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<div class="layout">
+<main class="main" id="main">
+<nav class="crumbs" data-crumbs aria-label="현재 위치"></nav>
+<header class="page-head">
+<span class="eyebrow">Chapter 14 · Variants and Variant Unification</span>
+<h1>14.2 Term variants</h1>
+<p class="lead">덧셈과 exclusive-or 예제로 variant가 무엇인지, 그리고 variant가 유한한 이론(FVP)과 무한한 이론이 어떻게 다른지 살펴봅니다.</p>
+</header>
+<article class="prose">
+<div class="callout note">
+<span class="callout-title">용어 정리</span>
+<ul>
+<li><strong>variant</strong>: 항의 변수에 무엇을 넣고(substitution θ), 그 결과를 equation으로 끝까지 계산한 것(정규형 t′)을 묶은 쌍 (t′, θ)</li>
+<li><strong>canonical form(정규형)</strong>: equation을 더 이상 적용할 수 없을 때까지 계산한 결과</li>
+<li><strong>E와 Ax</strong>: E는 <code>[variant]</code>가 붙은 equation이고, Ax는 <code>assoc</code>, <code>comm</code>, <code>id:</code> 같은 axiom</li>
+<li><strong><code>get variants</code></strong>: 항의 variant를 출력하는 Maude 명령(자세한 내용은 14.4).</li>
+</ul>
+</div>
+
+<h2 id="variant">1. variant란?</h2>
+<p>매뉴얼의 정의는 이렇습니다.</p>
+<blockquote><p>항 t의 E,Ax-variant는 쌍 (t′, θ)이다. 여기서 θ는 substitution이고, t′는 θ(t)의 E,Ax-정규형이다.</p></blockquote>
+<p>쉽게 말하면 이렇습니다. <strong>변수에 무언가를 넣어 보고, equation으로 끝까지 계산한 결과를 적은 것</strong>입니다. 변수에 무엇을 넣느냐에 따라 결과가 달라지므로, 한 항에 variant가 여러 개 생깁니다.</p>
+<p>E에는 조건이 있습니다. confluent(계산 순서가 달라도 결과가 같음), terminating(계산이 끝남), coherent modulo Ax(axiom으로 같은 항은 계산 결과도 같음)여야 합니다.</p>
+
+<h2 id="attribute">2. variant attribute</h2>
+<p><code>get variants</code>에 쓸 equation은 따로 표시해야 합니다. 이 표시(<code>[variant]</code>)가 variant attribute입니다. (variant attribute가 없으면 variant 계산을 쓸 수 없음)</p>
+<ul>
+<li>같은 equation을 variant 계산과 평소 계산(<code>red</code>) 양쪽에 쓰고 싶으면 두 번 적습니다.</li>
+</ul>
+<pre><code class="language-maude">eq t = t' .
+eq t = t' [variant] .</code></pre>
+<ul>
+<li><code>[variant]</code>가 붙은 equation에는 <code>owise</code>를 쓸 수 없습니다.</li>
+</ul>
+
+<h2 id="nat-variant">3. 예제 1: 덧셈 NAT-VARIANT</h2>
+<pre><code class="language-maude">fmod NAT-VARIANT is
+  sort Nat .
+  op 0 : -&gt; Nat [ctor] .
+  op s : Nat -&gt; Nat [ctor] .
+  op _+_ : Nat Nat -&gt; Nat .
+  vars X Y : Nat .
+  eq [base] : 0 + Y = Y [variant] .
+  eq [ind] : s(X) + Y = s(X + Y) [variant] .
+endfm</code></pre>
+<p><code>0</code>에 <code>s</code>를 겹쳐서 <code>0</code>, <code>s(0)</code>, <code>s(s(0))</code>, …처럼 자연수를 만들고, <code>_+_</code>를 equation 두 줄로 정의합니다.</p>
+
+<h3 id="infinite">X + s(0)의 variant는 무한하다</h3>
+<p>매뉴얼이 적은 variant 목록은 이렇습니다.</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th>X에 넣은 것 (θ)</th><th>계산 결과 (t′)</th></tr></thead>
+<tbody>
+<tr><td><code>X ↦ 0</code></td><td><code>s(0)</code></td></tr>
+<tr><td><code>X ↦ s(Y)</code></td><td><code>s(Y + s(0))</code></td></tr>
+<tr><td><code>X ↦ s(0)</code></td><td><code>s(s(0))</code></td></tr>
+<tr><td><code>X ↦ s(s(Y))</code></td><td><code>s(s(Y + s(0)))</code></td></tr>
+<tr><td><code>X ↦ s(s(0))</code></td><td><code>s(s(s(0)))</code></td></tr>
+<tr><td>…</td><td>…</td></tr>
+</tbody>
+</table>
+</div>
+<p>Maude로 5개까지 출력하면 이렇게 나옵니다.</p>
+<pre><code class="language-maude">get variants [5] in NAT-VARIANT : X + s(0) .</code></pre>
+<pre><code class="language-text">Variant 1
+Nat: #1:Nat + s(0)
+X --&gt; #1:Nat
+
+Variant 2
+Nat: s(0)
+X --&gt; 0
+
+Variant 3
+Nat: s(%1:Nat + s(0))
+X --&gt; s(%1:Nat)
+
+Variant 4
+Nat: s(s(0))
+X --&gt; s(0)
+
+Variant 5
+Nat: s(s(#1:Nat + s(0)))
+X --&gt; s(s(#1:Nat))</code></pre>
+<p>출력 읽는 법은 이렇습니다.</p>
+<ul>
+<li><code>Nat: ...</code>는 계산 결과 t′입니다.</li>
+<li><code>X --&gt; ...</code>는 substitution θ입니다.</li>
+<li><code>#1</code>, <code>%1</code>은 Maude가 새로 만든 변수입니다.</li>
+<li>Variant 1의 <code>X --&gt; #1:Nat</code>은 X의 이름만 <code>#1</code>로 바꾼 것이므로, X에 아무것도 넣지 않은 경우입니다.</li>
+</ul>
+<p><code>[5]</code>로 개수를 제한하지 않으면 끝없이 출력됩니다. 왜 그런지 봅시다.</p>
+
+<h3 id="why-infinite">왜 끝없이 나올까?</h3>
+<p><strong>모듈에 있는 것</strong></p>
+<pre><code class="language-maude">op 0 : -&gt; Nat [ctor] .
+op s : Nat -&gt; Nat [ctor] .
+eq [base] : 0 + Y = Y [variant] .
+eq [ind] : s(X) + Y = s(X + Y) [variant] .</code></pre>
+<p>Nat 값은 <code>0</code>이거나 <code>s(무언가)</code>, 둘 중 하나입니다.</p>
+
+<p><strong>X + s(0)에서 X를 모르면 Maude는 이렇게 나눕니다</strong></p>
+<p>equation <code>base</code>는 왼쪽이 <code>0 + ...</code>이고, <code>ind</code>는 왼쪽이 <code>s(...) + ...</code>입니다. 그래서 X를 이 두 경우로 나눠 봅니다.</p>
+
+<p><strong>경우 ① X = <code>0</code></strong></p>
+<pre><code class="language-text">0 + s(0)  →(base)  s(0)</code></pre>
+<p>더 계산할 게 없습니다. 끝입니다. → Variant 2</p>
+
+<p><strong>경우 ② X = <code>s(X1)</code></strong> (X1은 아직 모르는 값)</p>
+<pre><code class="language-text">s(X1) + s(0)  →(ind)  s(X1 + s(0))</code></pre>
+<p>결과 안에 <code>X1 + s(0)</code>이 남았습니다. X1을 모르니 더 계산할 수 없습니다. → Variant 3</p>
+<p>그런데 이 <code>X1 + s(0)</code>은 처음 식 <code>X + s(0)</code>과 변수 이름만 다르고 모양이 같습니다. 그래서 X1도 똑같이 두 경우로 나눕니다.</p>
+
+<p><strong>경우 ②-① X1 = <code>0</code></strong></p>
+<pre><code class="language-text">s(0 + s(0))  →(base)  s(s(0))</code></pre>
+<p>끝입니다. → Variant 4</p>
+
+<p><strong>경우 ②-② X1 = <code>s(X2)</code></strong></p>
+<pre><code class="language-text">s(s(X2) + s(0))  →(ind)  s(s(X2 + s(0)))</code></pre>
+<p>또 <code>X2 + s(0)</code>이 남았습니다. → Variant 5</p>
+<p>이 X2도 또 <code>0</code>과 <code>s(X3)</code>로 나눠야 하고, 그때도 또 <code>X3 + s(0)</code>이 남습니다. <strong><code>s(...)</code> 쪽으로 갈 때마다 같은 모양의 식이 남으니, 나누는 일이 끝나지 않습니다.</strong> 그래서 variant가 끝없이 나옵니다.</p>
+<p>Maude 출력과 비교하면 이렇습니다. <code>%1</code>, <code>#1</code>이 위의 X1, X2 같은 "아직 모르는 값"입니다.</p>
+<pre><code class="language-text">Variant 2   Nat: s(0)                 X --&gt; 0
+Variant 3   Nat: s(%1 + s(0))         X --&gt; s(%1)
+Variant 4   Nat: s(s(0))              X --&gt; s(0)
+Variant 5   Nat: s(s(#1 + s(0)))      X --&gt; s(s(#1))</code></pre>
+
+<h3 id="more-general">variant 목록을 줄일 수 있을까?</h3>
+<p>X에 넣을 수 있는 항은 끝없이 많습니다. 그렇다고 variant를 전부 적을 필요는 없습니다. <strong>이미 적은 variant의 변수만 바꿔 써서 만들 수 있는 variant는 생략해도 됩니다.</strong></p>
+
+<h4 id="zero-plus-x">0 + X: 하나만 적으면 된다</h4>
+<p><code>0 + X</code>의 variant 두 개를 봅시다.</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th></th><th>X에 넣은 것</th><th>계산 결과</th></tr></thead>
+<tbody>
+<tr><td>A</td><td><code>X</code> (그대로 둠)</td><td><code>X</code></td></tr>
+<tr><td>B</td><td><code>0</code></td><td><code>0</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>A의 <code>X</code>를 모두 <code>0</code>으로 바꿔 쓰면 B가 됩니다. 그래서 B는 생략해도 됩니다. 이때 <strong>A가 B보다 더 일반적이다</strong>라고 합니다.</p>
+<p>X에 <code>s(0)</code>이나 <code>s(s(0))</code>을 넣은 variant도 같은 방법으로 A에서 만들 수 있습니다. 결국 A 하나만 적으면 됩니다. Maude도 하나만 출력합니다.</p>
+<pre><code class="language-maude">get irredundant variants in NAT-VARIANT : 0 + X .</code></pre>
+<pre><code class="language-text">Variant 1
+Nat: #1:Nat
+X --&gt; #1:Nat
+
+No more variants.</code></pre>
+<p><code>irredundant</code>는 생략해도 되는 variant를 빼고 출력하라는 뜻입니다. <code>No more variants.</code>는 더 적을 variant가 없다는 뜻입니다.</p>
+
+<h4 id="x-plus-one">X + s(0): 끝없이 적어야 한다</h4>
+<p>이번에는 앞에서 본 Variant 3으로 Variant 4를 만들 수 있는지 봅시다.</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th></th><th>X에 넣은 것</th><th>계산 결과</th></tr></thead>
+<tbody>
+<tr><td>Variant 3</td><td><code>s(%1)</code></td><td><code>s(%1 + s(0))</code></td></tr>
+<tr><td>Variant 4</td><td><code>s(0)</code></td><td><code>s(s(0))</code></td></tr>
+<tr><td>Variant 3의 <code>%1</code>을 <code>0</code>으로 바꿔 쓴 것</td><td><code>s(0)</code></td><td><code>s(0 + s(0))</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>X에 넣은 것은 Variant 4와 같지만, 계산 결과 칸이 다릅니다. <code>s(0 + s(0))</code>에는 아직 계산하지 않은 <code>0 + s(0)</code>이 남아 있습니다. 한 번 더 계산하면 <code>s(s(0))</code>이 되지만, <strong>여기서는 변수를 바꿔 쓰는 것만 허용하고 equation으로 더 계산하는 것은 허용하지 않습니다.</strong> 그래서 Variant 4는 생략할 수 없습니다.</p>
+<p>X에 <code>s(s(0))</code>, <code>s(s(s(0)))</code>, …을 넣은 variant도 마찬가지입니다. 생략할 수 없는 variant가 끝없이 있으므로 목록을 유한하게 만들 수 없습니다.</p>
+
+<h4 id="manual-terms">매뉴얼의 용어</h4>
+<ul>
+<li><strong>더 일반적인 variant</strong>: 변수를 바꿔 쓰기만 해서 다른 variant를 만들 수 있는 variant입니다.</li>
+<li><strong>complete set of variants</strong>: 변수를 바꿔 써서 모든 variant를 만들 수 있는 목록입니다. <code>0 + X</code>에는 variant 하나짜리 complete set이 있고, <code>X + s(0)</code>에는 유한한 complete set이 없습니다.</li>
+</ul>
+<p>매뉴얼은 "더 일반적이다"를 다음과 같이 씁니다.</p>
+<blockquote><p>(t1, θ1)이 (t2, θ2)보다 더 일반적이다 ⇔ 어떤 substitution ρ가 있어서 ρ(t1) =<sub>Ax</sub> t2이고 (θ1 ; ρ)|<sub>Var(t)</sub> =<sub>Ax</sub> (θ2)|<sub>Var(t)</sub></p></blockquote>
+<ul>
+<li>ρ는 변수를 무엇으로 바꿔 쓸지 나타냅니다. 위의 예에서는 <code>%1 ↦ 0</code>입니다.</li>
+<li>첫 번째 조건은 바꿔 쓴 뒤 <strong>계산 결과</strong>가 같아야 한다는 뜻입니다.</li>
+<li>두 번째 조건은 바꿔 쓴 뒤 <strong>X에 넣은 것</strong>도 같아야 한다는 뜻입니다.</li>
+<li>=<sub>Ax</sub>는 <code>assoc</code>, <code>comm</code> 같은 axiom만 써서 비교한다는 뜻입니다. <code>base</code>, <code>ind</code> 같은 equation은 쓰지 않습니다.</li>
+</ul>
+
+<h2 id="fvp">4. FVP (finite variant property)</h2>
+<blockquote><p>E ∪ Ax가 FVP이다 ⇔ 모든 항에 대해, 유한한 complete set of most general variants가 있다.</p></blockquote>
+<ul>
+<li><code>NAT-VARIANT</code>는 <code>X + s(0)</code>의 variant가 무한하므로 FVP가 아닙니다.</li>
+<li>FVP이면 variant를 이용한 유한한 unification 알고리즘이 있습니다(14.8).</li>
+<li>FVP가 아니어도 variant를 하나씩 계속 뽑을 수는 있습니다(14.6).</li>
+</ul>
+
+<h2 id="xor">5. 예제 2: exclusive-or EXCLUSIVE-OR (FVP인 예)</h2>
+<p>이번 모듈은 <code>*</code>로 묶은 항에서 <strong>똑같은 것 둘을 서로 지웁니다.</strong></p>
+<pre><code class="language-text">0 * 0          → mt      둘 다 지워져서 아무것도 안 남음
+0 * 0 * s(0)   → s(0)    0 둘만 지워짐
+0 * mt         → 0       mt는 빈 묶음이라 사라짐</code></pre>
+<p>전체 코드는 이렇습니다.</p>
+<pre><code class="language-maude">fmod EXCLUSIVE-OR is
+  sorts Nat NatSet .
+  op 0 : -&gt; Nat [ctor] .
+  op s : Nat -&gt; Nat [ctor] .
+  subsort Nat &lt; NatSet .
+  op mt : -&gt; NatSet [ctor] .
+  op _*_ : NatSet NatSet -&gt; NatSet [ctor assoc comm] .
+  vars X Y Z W : [NatSet] .
+  eq [idem] :     X * X = mt    [variant] .
+  eq [idem-Coh] : X * X * Z = Z [variant] .
+  eq [id] :       X * mt = X    [variant] .
+endfm</code></pre>
+<p><strong>sort와 연산자</strong></p>
+<ul>
+<li><code>Nat</code>은 원소이고, <code>NatSet</code>은 원소를 묶은 것입니다. <code>subsort Nat &lt; NatSet</code>이므로 원소 하나도 묶음입니다.</li>
+<li><code>mt</code>는 빈 묶음입니다.</li>
+<li><code>_*_</code>는 두 묶음을 합칩니다. <code>assoc comm</code>이므로 괄호와 순서는 상관없습니다.</li>
+<li>변수의 <code>[NatSet]</code>은 kind입니다. 이 예제에서는 <code>NatSet</code>과 같다고 보고 읽어도 됩니다.</li>
+</ul>
+<p><strong>equation</strong></p>
+<ul>
+<li><code>idem</code>: 똑같은 것 둘은 지워져서 <code>mt</code>가 됩니다.</li>
+<li><code>idem-Coh</code>: 똑같은 것 둘을 지우고 나머지 <code>Z</code>를 남깁니다. 예를 들어 <code>0 * 0 * s(0)</code>은 <code>s(0)</code>이 됩니다. <code>idem</code>은 <code>0 * 0</code>처럼 똑같은 것 둘만 있는 경우를 나타내므로, 나머지가 있는 경우를 이렇게 따로 적습니다. 이 equation이 없으면 Maude는 <code>X = 0 * s(0)</code>, <code>Y = 0</code>처럼 일부만 같은 경우의 variant를 찾지 못합니다.</li>
+<li><code>id</code>: <code>mt</code>는 사라집니다.</li>
+</ul>
+
+<h3 id="xx">X * X의 variant: 1개</h3>
+<pre><code class="language-maude">get irredundant variants in EXCLUSIVE-OR : X * X .</code></pre>
+<pre><code class="language-text">Variant 1
+NatSet: mt
+X --&gt; #1:[NatSet]
+
+No more variants.</code></pre>
+<p>X에 무엇을 넣어도 똑같은 것 둘이므로 <code>idem</code>으로 <code>mt</code>가 됩니다. 그래서 하나만 적으면 됩니다.</p>
+
+<h3 id="xy">X * Y의 variant: 7개</h3>
+<pre><code class="language-maude">get irredundant variants in EXCLUSIVE-OR : X * Y .</code></pre>
+<p>X와 Y가 무엇인지에 따라 쓸 수 있는 equation이 다릅니다. 표에서 <code>U</code>는 X와 Y에 똑같이 들어 있는 부분, <code>A</code>는 X에만 있는 부분, <code>B</code>는 Y에만 있는 부분입니다.</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th>Maude 출력</th><th>매뉴얼 번호</th><th>X</th><th>Y</th><th>결과</th><th>쓴 equation</th></tr></thead>
+<tbody>
+<tr><td>Variant 1</td><td>1</td><td>그대로</td><td>그대로</td><td><code>X * Y</code></td><td>없음</td></tr>
+<tr><td>Variant 2</td><td>6</td><td><code>U</code></td><td><code>U</code></td><td><code>mt</code></td><td><code>idem</code></td></tr>
+<tr><td>Variant 3</td><td>7</td><td><code>U * A</code></td><td><code>U * B</code></td><td><code>A * B</code></td><td><code>idem-Coh</code></td></tr>
+<tr><td>Variant 4</td><td>4</td><td><code>U * A</code></td><td><code>U</code></td><td><code>A</code></td><td><code>idem-Coh</code></td></tr>
+<tr><td>Variant 5</td><td>5</td><td><code>U</code></td><td><code>U * B</code></td><td><code>B</code></td><td><code>idem-Coh</code></td></tr>
+<tr><td>Variant 6</td><td>2</td><td><code>mt</code></td><td><code>B</code></td><td><code>B</code></td><td><code>id</code></td></tr>
+<tr><td>Variant 7</td><td>3</td><td><code>A</code></td><td><code>mt</code></td><td><code>A</code></td><td><code>id</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>Variant 1에서 equation을 쓰지 않은 이유는, X와 Y를 모르는 상태에서는 쓸 수 있는 equation이 없기 때문입니다. <strong>더 계산할 것이 없는 항은 그 자체가 정규형</strong>이므로 <code>X * Y</code>도 variant입니다.</p>
+<p>나머지는 값을 넣어 보면 쉽습니다.</p>
+<pre><code class="language-text">Variant 2   X = 0 * s(0)    Y = 0 * s(0)       → mt
+Variant 3   X = 0 * s(0)    Y = 0 * s(s(0))    → s(0) * s(s(0))
+Variant 4   X = 0 * s(0)    Y = 0              → s(0)
+Variant 5   X = 0           Y = 0 * s(0)       → s(0)
+Variant 6   X = mt          Y = s(0)           → s(0)
+Variant 7   X = 0           Y = mt             → 0</code></pre>
+<p>Maude의 실제 출력입니다. <code>U</code>, <code>A</code>, <code>B</code> 대신 <code>%1</code>, <code>%2</code>, <code>%3</code>이 쓰입니다. 번호는 variant마다 새로 붙으므로, 같은 <code>%1</code>이라도 variant가 다르면 다른 변수입니다.</p>
+<pre><code class="language-text">Variant 1
+[NatSet]: #1:[NatSet] * #2:[NatSet]
+X --&gt; #1:[NatSet]
+Y --&gt; #2:[NatSet]
+
+Variant 2
+NatSet: mt
+X --&gt; %1:[NatSet]
+Y --&gt; %1:[NatSet]
+
+Variant 3
+[NatSet]: %2:[NatSet] * %3:[NatSet]
+X --&gt; %1:[NatSet] * %2:[NatSet]
+Y --&gt; %1:[NatSet] * %3:[NatSet]
+
+Variant 4
+[NatSet]: %1:[NatSet]
+X --&gt; %1:[NatSet] * %2:[NatSet]
+Y --&gt; %2:[NatSet]
+
+Variant 5
+[NatSet]: %1:[NatSet]
+X --&gt; %2:[NatSet]
+Y --&gt; %1:[NatSet] * %2:[NatSet]
+
+Variant 6
+[NatSet]: %1:[NatSet]
+X --&gt; mt
+Y --&gt; %1:[NatSet]
+
+Variant 7
+[NatSet]: %1:[NatSet]
+X --&gt; %1:[NatSet]
+Y --&gt; mt
+
+No more variants.</code></pre>
+
+<h3 id="why-finite">왜 7개로 끝날까?</h3>
+<p>Variant 2를 봅시다. X와 Y가 똑같으면 결과가 <code>mt</code>라는 뜻입니다. X와 Y가 똑같은 경우는 끝없이 많습니다.</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th>X</th><th>Y</th><th>결과</th><th><code>U</code>에 넣은 것</th></tr></thead>
+<tbody>
+<tr><td><code>0</code></td><td><code>0</code></td><td><code>mt</code></td><td><code>0</code></td></tr>
+<tr><td><code>0 * s(0)</code></td><td><code>0 * s(0)</code></td><td><code>mt</code></td><td><code>0 * s(0)</code></td></tr>
+<tr><td><code>0 * s(0) * s(s(0))</code></td><td><code>0 * s(0) * s(s(0))</code></td><td><code>mt</code></td><td><code>0 * s(0) * s(s(0))</code></td></tr>
+<tr><td>…</td><td>…</td><td><code>mt</code></td><td>…</td></tr>
+</tbody>
+</table>
+</div>
+<p>하지만 모두 <code>U</code>만 바꿔 쓰면 나오므로 Variant 2 하나만 적으면 됩니다. <strong>변수 하나에 묶음을 통째로 넣을 수 있기 때문</strong>입니다. 다른 variant도 같은 방식으로 끝없이 많은 경우를 대신하므로, <code>X * Y</code>의 variant는 7개로 끝납니다.</p>
+<p>이 모듈은 FVP입니다. 매뉴얼에 따르면 [30]에서 손으로, [61]에서 자동으로 증명되었습니다.</p>
+
+<h2 id="break-fvp">6. 조금만 바꿔도 망가진다</h2>
+<p>5절의 <code>EXCLUSIVE-OR</code>를 조금 바꾼 예 두 개를 봅시다.</p>
+
+<h3 id="x-nat">X를 Nat으로 바꾸면: variant가 끝없이 나온다</h3>
+<p>equation에 쓰는 변수 X의 선언만 바꿉니다.</p>
+<pre><code class="language-maude">var X : [NatSet] .    *** 원래: 0 * s(0) 같은 묶음도 넣을 수 있음
+var X : Nat .         *** 변경: 0 같은 원소 하나만 넣을 수 있음</code></pre>
+<p><code>(0 * s(0)) * (0 * s(0))</code>의 계산 결과는 둘 다 <code>mt</code>입니다. 다른 것은 지우는 방법입니다.</p>
+<ul>
+<li><code>[NatSet]</code>이면 <code>0 * s(0)</code> 묶음 둘을 한 번에 지웁니다.</li>
+<li><code>Nat</code>이면 <code>0</code> 둘을 지우고, 그다음 <code>s(0)</code> 둘을 지웁니다. 한 번에 한 쌍씩만 지울 수 있습니다.</li>
+</ul>
+<p>그래서 두 묶음 A와 B가 똑같은 경우를 variant 하나로 적을 수 없고, 원소 개수마다 따로 적어야 합니다.</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th>원소 개수</th><th>A</th><th>B</th><th>결과</th></tr></thead>
+<tbody>
+<tr><td>1개</td><td><code>U1</code></td><td><code>U1</code></td><td><code>mt</code></td></tr>
+<tr><td>2개</td><td><code>U1 * U2</code></td><td><code>U1 * U2</code></td><td><code>mt</code></td></tr>
+<tr><td>3개</td><td><code>U1 * U2 * U3</code></td><td><code>U1 * U2 * U3</code></td><td><code>mt</code></td></tr>
+<tr><td>…</td><td>…</td><td>…</td><td><code>mt</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>5절에서는 이 경우가 모두 Variant 2 하나였습니다. 바꾼 모듈에서 <code>A * B</code>의 variant를 30개까지 구하면, 28번째에 원소가 7개인 경우가 나옵니다.</p>
+<pre><code class="language-text">Variant 28
+NatSet: mt
+A:[NatSet] --&gt; %1:Nat * %2:Nat * %3:Nat * %4:Nat * %5:Nat * %6:Nat * %7:Nat
+B:[NatSet] --&gt; %1:Nat * %2:Nat * %3:Nat * %4:Nat * %5:Nat * %6:Nat * %7:Nat</code></pre>
+<p>원소가 8개, 9개, …인 경우도 계속 나오므로 이 모듈은 FVP가 아닙니다.</p>
+
+<h3 id="acu"><code>_*_</code>에 id: mt를 붙이면: 계산이 끝나지 않는다</h3>
+<p>이번에는 <code>_*_</code>에 <code>id: mt</code>를 붙여 ACU로 만듭니다.</p>
+<pre><code class="language-maude">fmod EXCLUSIVE-OR-ACU is
+  sorts Nat NatSet .
+  op 0 : -&gt; Nat [ctor] .
+  op s : Nat -&gt; Nat [ctor] .
+  subsort Nat &lt; NatSet .
+  op mt : -&gt; NatSet [ctor] .
+  op _*_ : NatSet NatSet -&gt; NatSet [ctor assoc comm id: mt] .
+  vars X Z : [NatSet] .
+  eq [idem-Coh] : X * X * Z = Z [variant] .
+endfm
+red in EXCLUSIVE-OR-ACU : s(0) .</code></pre>
+<p><code>id: mt</code>가 있으면 <code>mt</code>를 몇 개 붙여도 같은 항입니다. 그래서 Maude는 <code>s(0)</code>을 <code>mt * mt * s(0)</code>과 같은 항으로 봅니다. 이 항은 똑같은 것 둘(<code>mt</code>와 <code>mt</code>)과 나머지 <code>s(0)</code>이므로 <code>idem-Coh</code>를 쓸 수 있습니다.</p>
+<pre><code class="language-text">s(0) = mt * mt * s(0)  →  s(0) = mt * mt * s(0)  →  s(0)  →  ...</code></pre>
+<p>결과가 다시 <code>s(0)</code>이므로 같은 계산이 끝없이 반복됩니다. 실제로 <code>red s(0)</code>은 10초가 지나도 끝나지 않았습니다. variant에 쓰는 equation은 계산이 반드시 끝나야(terminating) 하므로, 이 모듈은 쓸 수 없습니다.</p>
+<p>Maude는 이 모듈을 읽을 때 다음 advisory를 냅니다. <code>X * X * Z</code>가 예상보다 많은 항에 적용될 수 있다는 뜻입니다.</p>
+<pre><code class="language-text">Advisory: collapse at top of Z * X * X may cause it to match more than you expect.</code></pre>
+
+<h2 id="check-fvp">7. FVP인지 어떻게 확인하나</h2>
+<p>FVP이려면 모든 항의 variant 목록이 유한해야 합니다. 항은 끝없이 많아서 하나씩 다 확인할 수는 없지만, <strong>연산자마다 항 하나씩만 확인하면 됩니다.</strong> 연산자의 인자 자리에 서로 다른 변수를 넣고 <code>get variants</code>를 돌립니다. 매뉴얼은 이 항을 <code>f(X1, …, Xn)</code>이라고 씁니다. <code>f</code>는 연산자이고 <code>n</code>은 인자 개수입니다.</p>
+<p><code>EXCLUSIVE-OR</code>의 연산자는 네 개입니다.</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th>연산자 f</th><th>확인할 항</th><th>variant</th></tr></thead>
+<tbody>
+<tr><td><code>_*_</code></td><td><code>X * Y</code></td><td>7개</td></tr>
+<tr><td><code>s</code></td><td><code>s(X)</code></td><td>1개</td></tr>
+<tr><td><code>0</code></td><td><code>0</code></td><td>1개</td></tr>
+<tr><td><code>mt</code></td><td><code>mt</code></td><td>1개</td></tr>
+</tbody>
+</table>
+</div>
+<p>모두 유한하므로 <code>EXCLUSIVE-OR</code>는 FVP입니다.</p>
+<p>반대로 <code>NAT-VARIANT</code>에서 <code>X + Y</code>를 확인하면 이런 variant가 나옵니다.</p>
+<pre><code class="language-text">Variant 3
+Nat: s(%1:Nat + %2:Nat)
+X --&gt; s(%1:Nat)
+Y --&gt; %2:Nat</code></pre>
+<p>결과 안에 <code>%1 + %2</code>가 남았고, 이것은 처음의 <code>X + Y</code>와 모양이 같습니다. 3절의 <code>X + s(0)</code>처럼 같은 일이 반복되어 variant가 끝없이 나오므로 FVP가 아닙니다.</p>
+<p>단, 이 방법으로 항상 답을 얻을 수 있는 것은 아닙니다.</p>
+<ul>
+<li>모든 연산자에서 <code>get variants</code>가 끝나면 FVP입니다.</li>
+<li>끝나지 않으면 출력만으로는 알 수 없습니다. 정말 끝이 없는지, 오래 걸릴 뿐인지 구별할 수 없기 때문입니다.</li>
+</ul>
+<p>그래서 이 방법을 semi-decision procedure라고 합니다. FVP인지 항상 답해 주는 알고리즘은 없습니다(undecidable).</p>
+</article>
+</main>
+</div>
+</body>
+</html>
