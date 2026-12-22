@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ko" data-root="../../" data-page="maude-ch14-3">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>14.3 Theories currently supported · Minsung’s Study Blog</title>
+<meta name="description" content="어떤 equation에 [variant]를 붙일 수 있는지 정리합니다.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="../../assets/site.css">
+<script src="../../assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<div class="layout">
+<main class="main" id="main">
+<nav class="crumbs" data-crumbs aria-label="현재 위치"></nav>
+<header class="page-head">
+<span class="eyebrow">Chapter 14 · Variants and Variant Unification</span>
+<h1>14.3 Theories currently supported</h1>
+<p class="lead">어떤 equation에 [variant]를 붙일 수 있는지 정리합니다.</p>
+</header>
+<article class="prose">
+<h2 id="conditions">1. [variant] equation의 조건</h2>
+<div class="table-wrap">
+<table>
+<thead><tr><th>조건</th><th>뜻</th><th>안 되는 예</th></tr></thead>
+<tbody>
+<tr><td>unconditional</td><td>조건이 없어야 합니다.</td><td><code>ceq f(X) = 0 if X = 0 .</code></td></tr>
+<tr><td><code>owise</code> 금지</td><td><code>owise</code>를 쓸 수 없습니다.</td><td><code>eq f(X) = 0 [owise] .</code></td></tr>
+<tr><td>왼쪽이 변수가 아님</td><td>왼쪽이 변수 하나뿐이면 안 됩니다.</td><td><code>eq X = f(X) .</code></td></tr>
+<tr><td>terminating</td><td>계산이 반드시 끝나야 합니다.</td><td><code>eq f(X) = f(X) .</code></td></tr>
+<tr><td>confluent</td><td>계산 순서가 달라도 결과가 같아야 합니다.</td><td><code>eq f(X) = 0 .</code>과 <code>eq f(X) = s(0) .</code>을 같이 쓰기</td></tr>
+<tr><td>sort-decreasing</td><td>계산한 뒤 sort가 더 커지면 안 됩니다.</td><td><code>Nat</code>인 항이 <code>NatSet</code>으로 바뀌는 equation</td></tr>
+<tr><td>coherent modulo Ax</td><td>axiom으로 같은 항이면, equation으로 계산한 결과도 같아야 합니다.</td><td>14.2에서 <code>idem-Coh</code>를 뺀 경우</td></tr>
+</tbody>
+</table>
+</div>
+<p><code>nonexec</code>는 계산에 쓰지 말라는 표시입니다. <code>[variant nonexec]</code>라고 쓰면 advisory가 나오고, variant를 구할 때 그 equation은 무시됩니다.</p>
+<p>연산자에 붙이는 axiom은 <code>assoc</code>, <code>comm</code>, <code>id:</code>를 쓸 수 있습니다. 다음 두 가지는 쓸 수 없습니다.</p>
+<ul>
+<li><code>idem</code> (<code>X * X = X</code>)</li>
+<li><code>assoc</code>에 <code>left id:</code>나 <code>right id:</code>를 붙인 것 (한쪽만 항등원인 경우)</li>
+</ul>
+
+<h2 id="non-variant">2. [variant]가 없는 equation</h2>
+<p><code>[variant]</code>는 equation에만 붙이고, rule에는 붙이지 않습니다. 위의 조건은 <code>[variant]</code>를 붙인 equation만 지키면 됩니다. <code>[variant]</code>가 없는 equation에는 <code>ceq</code>와 <code>owise</code>도 쓸 수 있습니다.</p>
+</article>
+</main>
+</div>
+</body>
+</html>

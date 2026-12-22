@@ -17,6 +17,11 @@ const TREE = [
       ]},
       { id: "maude-ch14", title: "Chapter 14 · Variants and Variant Unification", href: "rewriting-logic/maude/ch14.html", desc: "Maude의 variant와 variant unification을 절별로 정리합니다.", children: [
         { id: "maude-ch14-2", title: "14.2 Term variants", href: "rewriting-logic/maude/ch14-2.html", desc: "덧셈과 exclusive-or 예제로 variant가 무엇인지, 그리고 variant가 유한한 이론(FVP)과 무한한 이론이 어떻게 다른지 살펴봅니다." },
+        { id: "maude-ch14-3", title: "14.3 Theories currently supported", href: "rewriting-logic/maude/ch14-3.html", desc: "어떤 equation에 [variant]를 붙일 수 있는지 정리합니다." },
+        { id: "maude-ch14-4", title: "14.4 The get variants command", href: "rewriting-logic/maude/ch14-4.html", desc: "variant를 구하는 명령 두 개와 예제 세 개를 정리합니다." },
+      ]},
+      { id: "maude-ch15", title: "Chapter 15 · Narrowing", href: "rewriting-logic/maude/ch15.html", desc: "Maude의 narrowing을 절별로 정리합니다.", children: [
+        { id: "maude-ch15-1", title: "15.1 Introduction", href: "rewriting-logic/maude/ch15-1.html", desc: "모르는 변수가 있는 term에 rule을 쓰는 narrowing을 덧셈 예제로 정리합니다." },
       ]},
     ]},
     { id: "partial-evaluation", title: "Partial Evaluation", href: "rewriting-logic/partial-evaluation.html", desc: "Substitution, Matching & Unification, Rewriting & Narrowing, Variant와 FVP를 거쳐 Partial Evaluation과 Rule Unfolding까지 정리합니다." },
