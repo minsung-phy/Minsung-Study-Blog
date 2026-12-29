@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="ko" data-root="../../" data-page="maude-ch14-9">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>14.9 The variant unify command · Minsung’s Study Blog</title>
+<meta name="description" content="두 term이 같아지는 경우만 찾는 명령을 배우고, 이것으로 rule의 조건을 없애 봅니다.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="../../assets/site.css">
+<script src="../../assets/site.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<div class="layout">
+<main class="main" id="main">
+<nav class="crumbs" data-crumbs aria-label="현재 위치"></nav>
+<header class="page-head">
+<span class="eyebrow">Chapter 14 · Variants and Variant Unification</span>
+<h1>14.9 The variant unify command</h1>
+<p class="lead">두 term이 같아지는 경우만 찾는 명령을 배우고, 이것으로 rule의 조건을 없애 봅니다.</p>
+</header>
+<article class="prose">
+<p>앞의 <code>get variants</code>는 term 하나의 결과를 <strong>전부</strong> 보여 줍니다. <code>variant unify</code>는 두 term이 <strong>같아지는 경우만</strong> 보여 줍니다.</p>
+
+<h2 id="command">1. 명령</h2>
+<pre><code class="language-maude">variant unify [n] in 모듈 : 왼쪽 =? 오른쪽 .
+filtered variant unify [n] in 모듈 : 왼쪽 =? 오른쪽 .</code></pre>
+<p><code>=?</code>는 "변수에 무엇을 넣으면 양쪽이 같아지나?"라는 질문입니다. 답 하나를 unifier라고 합니다. <code>[n]</code>은 최대 몇 개까지 출력할지 정하고, 생략할 수 있습니다.</p>
+<p><code>filtered</code>는 답을 모두 찾은 뒤, 다른 답에 포함되는 것을 빼고 출력합니다.</p>
+
+<h2 id="module">2. 예제 모듈</h2>
+<p>0이 아닌지 묻는 <code>notZero</code>와, 둘 중 하나라도 참인지 묻는 <code>or'</code>가 있습니다. 이대로 복사해서 실행할 수 있습니다.</p>
+<pre><code class="language-maude">fmod COND is
+  protecting BOOL .
+  sort Nat .
+  op 0 : -&gt; Nat [ctor] .
+  op s : Nat -&gt; Nat [ctor] .
+  op notZero : Nat -&gt; Bool .
+  op _or'_ : Bool Bool -&gt; Bool .
+  var X : Nat .
+  var B : Bool .
+  eq notZero(0)    = false [variant] .
+  eq notZero(s(X)) = true  [variant] .
+  eq true  or' B = true [variant] .
+  eq false or' B = B    [variant] .
+endfm</code></pre>
+
+<h2 id="compare">3. get variants와 비교</h2>
+<p>같은 term을 두 명령에 넣어 봅시다.</p>
+<pre><code class="language-maude">get variants in COND : notZero(C:Nat) .</code></pre>
+<div class="table-wrap">
+<table>
+<thead><tr><th></th><th>C에 넣은 것</th><th>결과</th></tr></thead>
+<tbody>
+<tr><td>Variant 1</td><td>아무것도 안 넣음</td><td><code>notZero(C)</code> 그대로</td></tr>
+<tr><td>Variant 2</td><td><code>0</code></td><td><code>false</code></td></tr>
+<tr><td>Variant 3</td><td><code>s(...)</code></td><td><code>true</code></td></tr>
+</tbody>
+</table>
+</div>
+<p>이번에는 <code>true</code>가 되는 경우만 묻습니다.</p>
+<pre><code class="language-maude">variant unify in COND : notZero(C:Nat) =? true .</code></pre>
+<pre><code class="language-text">Unifier 1
+C:Nat --&gt; s(#1:Nat)
+
+No more unifiers.</code></pre>
+<p>위 표의 Variant 3만 나왔습니다. <code>#1</code>은 Maude가 만든 변수이므로, 답은 "<code>C</code>가 1 이상이면 참"이라는 뜻입니다.</p>
+<p>마지막 줄 <code>No more unifiers.</code>가 중요합니다. <strong>답이 이것뿐이라는 뜻</strong>입니다.</p>
+
+<h2 id="condition">4. rule의 조건 없애기</h2>
+<p>조건이 있는 rule이 있습니다. 숫자가 0이 아니면 점프합니다.</p>
+<pre><code class="language-maude">crl brIf(C) =&gt; jump if notZero(C) .</code></pre>
+<p>3절에서 조건이 참이 되는 경우는 <code>C = s(N)</code> 하나였습니다. 이것을 rule에 넣으면 조건이 항상 참이므로 지울 수 있습니다.</p>
+<pre><code class="language-maude">rl brIf(s(N)) =&gt; jump .</code></pre>
+<p>답이 두 개면 rule도 두 개가 됩니다.</p>
+<pre><code class="language-maude">variant unify in COND : notZero(X:Nat) or' notZero(Y:Nat) =? true .</code></pre>
+<pre><code class="language-text">Unifier 1
+X --&gt; s(#1:Nat)
+Y:Nat --&gt; #2:Nat
+
+Unifier 2
+X --&gt; 0
+Y:Nat --&gt; s(%1:Nat)
+
+No more unifiers.</code></pre>
+<pre><code class="language-maude">*** 원래 rule
+crl f(X, Y) =&gt; stop if notZero(X) or' notZero(Y) .
+
+*** 조건을 없앤 rule 2개
+rl f(s(N), Y) =&gt; stop .
+rl f(0, s(N)) =&gt; stop .</code></pre>
+<p>같은 term에 <code>get variants</code>를 쓰면 7개가 나옵니다. 그중 결과가 <code>true</code>인 것이 위의 2개입니다.</p>
+
+<h2 id="infinite">5. 답이 끝없이 나올 때</h2>
+<p><code>M</code>이 <code>N</code> 이하인지 묻는 <code>leq</code>를 봅시다.</p>
+<pre><code class="language-maude">fmod LEQ is
+  including COND .
+  op leq : Nat Nat -&gt; Bool .
+  vars M N : Nat .
+  eq leq(0, N)       = true      [variant] .
+  eq leq(s(M), 0)    = false     [variant] .
+  eq leq(s(M), s(N)) = leq(M, N) [variant] .
+endfm
+
+variant unify [3] in LEQ : leq(M:Nat, N:Nat) =? true .</code></pre>
+<div class="table-wrap">
+<table>
+<thead><tr><th></th><th>M</th><th>N</th></tr></thead>
+<tbody>
+<tr><td>Unifier 1</td><td><code>0</code></td><td>0 이상</td></tr>
+<tr><td>Unifier 2</td><td><code>s(0)</code></td><td>1 이상</td></tr>
+<tr><td>Unifier 3</td><td><code>s(s(0))</code></td><td>2 이상</td></tr>
+<tr><td>...</td><td>...</td><td>...</td></tr>
+</tbody>
+</table>
+</div>
+<p><code>M</code>이 커질 때마다 답이 하나씩 늘어납니다. rule을 끝없이 만들 수는 없으므로, 이런 조건은 이 방법으로 없앨 수 없습니다.</p>
+<div class="callout note">
+<span class="callout-title">주의</span>
+<p>variant가 무한하면, 답이 유한해도 명령이 끝나지 않을 수 있습니다. 매뉴얼 14.11의 예로 <code>X + s(0) =? s(s(s(0)))</code>은 답이 하나뿐이지만, 2개를 달라고 하면 끝나지 않습니다.</p>
+</div>
+
+<h2 id="missing-variant">6. [variant]를 빠뜨리면</h2>
+<p>2절의 <code>notZero</code> equation 두 줄에서 <code>[variant]</code>를 지우고 다시 물어봅시다.</p>
+<pre><code class="language-text">variant unify in NOVAR : notZero(C:Nat) =? true .
+
+No unifiers.</code></pre>
+<p>실제로는 <code>s(0)</code>을 넣으면 참인데도 "답이 없다"고 나옵니다. <strong>경고도 없습니다.</strong> 이 답을 믿고 rule을 지우면 틀립니다. 그래서 조건에 쓰인 equation에 모두 <code>[variant]</code>가 붙어 있는지 먼저 확인해야 합니다.</p>
+
+<h2 id="narrowing">7. 조건이 rule이면 narrowing</h2>
+<p>지금까지의 조건은 equation으로 계산했습니다. 조건이 <code>=&gt;</code>이면 rule로 계산하므로, variant가 아니라 <a href="ch15-1.html">narrowing</a>을 씁니다.</p>
+<pre><code class="language-maude">mod FIND is
+  sorts Instr Focus .
+  ops drop nop trap : -&gt; Instr [ctor] .
+  op find : Instr -&gt; Focus [ctor] .
+  op found : Instr -&gt; Focus [ctor] .
+  rl find(drop) =&gt; found(drop) [narrowing] .
+  rl find(nop)  =&gt; found(nop)  [narrowing] .
+endm
+
+vu-narrow [,1] in FIND : find(I:Instr) =&gt;1 F:Focus .</code></pre>
+<pre><code class="language-text">Solution 1
+state: found(drop)
+accumulated substitution:
+I:Instr --&gt; drop
+
+Solution 2
+state: found(nop)
+accumulated substitution:
+I:Instr --&gt; nop
+
+No more solutions.</code></pre>
+<p><code>find</code>의 rule이 2개라 답도 2개입니다. <code>trap</code>에는 쓸 rule이 없으므로 나오지 않습니다. 조건이 <code>find(I) =&gt; F</code>인 rule은 <code>I = drop</code>인 rule과 <code>I = nop</code>인 rule로 나뉘고, 그 조건은 없어집니다.</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th></th><th>variant unify</th><th>narrowing</th></tr></thead>
+<tbody>
+<tr><td>조건의 모양</td><td><code>if notZero(C)</code></td><td><code>if find(I) =&gt; F</code></td></tr>
+<tr><td>묻는 것</td><td>언제 참인가?</td><td>어떤 rule을 쓸 수 있나?</td></tr>
+<tr><td>나누는 기준</td><td>참이 되는 경우마다</td><td>쓸 수 있는 rule마다</td></tr>
+<tr><td>조심할 것</td><td>답이 유한해야 하고, equation에 <code>[variant]</code>가 있어야 함</td><td><code>crl</code>은 쓸 수 없음(<a href="ch15-5.html">15.5</a>)</td></tr>
+</tbody>
+</table>
+</div>
+</article>
+</main>
+</div>
+</body>
+</html>
